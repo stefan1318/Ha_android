@@ -613,14 +613,14 @@ internal fun StevoraLivePanel(initialRoom: String = "all") {
                                                 verticalAlignment = Alignment.CenterVertically,
                                             ) {
                                                 TextButton(onClick = openDevice, modifier = Modifier.weight(1f)) {
-                                                    Text(
-                                                        "${stevoraDeviceGlyph(
-                                                            control.category,
-                                                            control.icon,
-                                                        )}  $controlName",
-                                                        color = white,
-                                                        fontSize = 17.sp,
-                                                    )
+                                                    Row(
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                                    ) {
+                                                        StevoraLiveDeviceIcon(entity, control.category, control.icon, liveConnected)
+                                                        Text(controlName, color = white, fontSize = 17.sp)
+                                                    }
                                                 }
                                                 favoriteScope?.let { key ->
                                                     androidx.compose.material3.TextButton(onClick = {
@@ -648,19 +648,6 @@ internal fun StevoraLivePanel(initialRoom: String = "all") {
                                                         modifier = Modifier.size(18.dp),
                                                         color = cyan,
                                                         strokeWidth = 2.dp,
-                                                    )
-                                                } else {
-                                                    Box(
-                                                        Modifier.size(9.dp).clip(RoundedCornerShape(50))
-                                                            .background(
-                                                                if (entity.state == "on" ||
-                                                                    (entity.domain == "climate" && entity.state != "off")
-                                                                ) {
-                                                                    StevoraDesign.success
-                                                                } else {
-                                                                    secondary
-                                                                },
-                                                            ),
                                                     )
                                                 }
                                             }
