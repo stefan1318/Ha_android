@@ -1,5 +1,6 @@
 package io.homeassistant.companion.android.stevora
 
+import android.app.Application
 import java.io.File
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -9,8 +10,10 @@ import org.junit.Assume.assumeNotNull
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
+@Config(application = Application::class)
 class StevoraAdaptiveContractTest {
     @Test
     fun coolingRangePreservesHalfStepsAndTemperatureScale() {
