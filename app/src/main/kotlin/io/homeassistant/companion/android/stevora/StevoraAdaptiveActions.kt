@@ -52,31 +52,110 @@ internal fun parseStevoraAdaptiveActions(
                 val capability = capabilities.getJSONObject(index)
                 val actions = capability.getJSONArray("actions")
                 val capabilityId = capability.getString("id")
-                put(capability.getString("entity_id"), List(actions.length()) { i ->
-                    val action = actions.getJSONObject(i)
-                    val id = action.getString("id")
-                    val parameters = action.getJSONObject("parameters")
-                    StevoraAdaptiveAction(
-                        capabilityId,
-                        id,
-                        action.optJSONObject("labels")?.optString(language)?.takeIf(String::isNotBlank) ?: id,
-                        action.getBoolean("confirmation_required"),
-                        parameters.keys().asSequence().associateWith { name ->
-                            val parameter = parameters.getJSONObject(name)
-                            val options = parameter.optJSONArray("options")
-                            StevoraAdaptiveParameter(
-                                parameter.getString("type"),
-                                options?.let { List(it.length(), it::getString) }.orEmpty(),
-                                parameter.optDouble("min"),
-                                parameter.optDouble("max"),
-                            )
-                        },
-                    )
-                })
+                put(
+                    capability.getString("entity_id"),
+                    List(actions.length()) { i ->
+                        val action = actions.getJSONObject(i)
+                        val id = action.getString("id")
+                        val parameters = action.getJSONObject("parameters")
+                        StevoraAdaptiveAction(
+                            capabilityId,
+                            id,
+                            action.optJSONObject("labels")?.optString(language)?.takeIf(String::isNotBlank) ?: id,
+                            action.getBoolean("confirmation_required"),
+                            parameters.keys().asSequence().associateWith { name ->
+                                val parameter = parameters.getJSONObject(name)
+                                val options = parameter.optJSONArray("options")
+                                StevoraAdaptiveParameter(
+                                    parameter.getString("type"),
+                                    options?.let { List(it.length(), it::getString) }.orEmpty(),
+                                    parameter.optDouble("min"),
+                                    parameter.optDouble("max"),
+                                )
+                            },
+                        )
+                    },
+                )
             }
         }
     } catch (_: JSONException) {
         emptyMap()
+    }
+}
+
+internal data class StevoraDevicePresentation(val category: String, val name: String?, val icon: String?)
+
+internal data class StevoraDeviceCatalog(
+    val devices: Map<String, StevoraDevicePresentation>,
+    val categories: Map<String, String>,
+)
+
+internal fun parseStevoraDeviceCatalog(
+    payload: String?,
+    installationId: String,
+    language: String,
+): StevoraDeviceCatalog? {
+    if (payload == null) return null
+    return try {
+        val catalog = JSONObject(payload)
+        if (catalog.getInt("schema_version") != 1 || catalog.getString("installation_id") != installationId) return null
+        val capabilities = catalog.getJSONArray("capabilities")
+        val systems = catalog.getJSONArray("systems")
+        val devices = buildMap {
+            for (index in 0 until capabilities.length()) {
+                val item = capabilities.getJSONObject(index)
+                put(
+                    item.getString("entity_id"),
+                    StevoraDevicePresentation(
+                        item.optJSONObject("classification")?.optString("category") ?: "general",
+                        item.optJSONObject("names")?.optString(language)?.takeIf(String::isNotBlank),
+                        item.optString("icon").takeIf(String::isNotBlank),
+                    ),
+                )
+            }
+        }
+        val labels = buildMap {
+            for (index in 0 until systems.length()) {
+                val item = systems.getJSONObject(index)
+                val category = item.getString("category")
+                if (category != "general") put(category, item.optJSONObject("labels")?.optString(language) ?: category)
+            }
+        }
+        StevoraDeviceCatalog(devices, labels)
+    } catch (_: JSONException) {
+        null
+    }
+}
+
+internal fun stevoraDeviceGlyph(category: String, icon: String? = null): String {
+    val custom = when (icon) {
+        "mdi:lightbulb" -> "💡"
+        "mdi:led-strip" -> "🌈"
+        "mdi:air-conditioner" -> "❄"
+        "mdi:fan" -> "🌀"
+        "mdi:radiator" -> "♨"
+        "mdi:power-plug" -> "🔌"
+        "mdi:thermometer" -> "🌡"
+        "mdi:water-percent" -> "💧"
+        "mdi:lock" -> "🔒"
+        "mdi:speaker" -> "🔊"
+        "mdi:television" -> "📺"
+        "mdi:window-shutter" -> "▤"
+        else -> null
+    }
+    return custom ?: when (category) {
+        "lighting", "light" -> "💡"
+        "climate" -> "❄"
+        "fans", "fan" -> "🌀"
+        "media", "media_player" -> "♫"
+        "covers", "cover" -> "▤"
+        "energy" -> "⚡"
+        "water", "irrigation" -> "💧"
+        "security", "locks", "lock" -> "🔒"
+        "heat_pump" -> "♨"
+        "switches", "switch" -> "◉"
+        "sensors", "binary_sensors", "sensor", "binary_sensor" -> "◈"
+        else -> "▣"
     }
 }
 

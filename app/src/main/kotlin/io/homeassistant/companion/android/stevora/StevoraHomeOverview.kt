@@ -43,28 +43,12 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.collect
-import org.json.JSONObject
 
 private val homeBg = StevoraDesign.background
 private val homeTile = StevoraDesign.surface
 private val homeAccent = StevoraDesign.accent
 private val homeText = StevoraDesign.foreground
 private val homeMuted = StevoraDesign.muted
-
-private fun adaptiveOverviewNames(payload: String, language: String): Map<String, String>? {
-    val catalog = JSONObject(payload)
-    if (catalog.optInt("schema_version") != 1 || catalog.optString("installation_id").isBlank()) return null
-    val capabilities = catalog.optJSONArray("capabilities") ?: return null
-    return buildMap {
-        for (index in 0 until capabilities.length()) {
-            val capability = capabilities.optJSONObject(index) ?: continue
-            val entityId = capability.optString("entity_id")
-            if (entityId.isBlank() || entityId.contains("backlight", ignoreCase = true)) continue
-            val name = capability.optJSONObject("names")?.optString(language).orEmpty()
-            put(entityId, name)
-        }
-    }
-}
 
 /** Overview only: detailed controls belong to Rooms, not Home. */
 @Composable
@@ -127,13 +111,14 @@ internal fun StevoraHomeOverview(
                         online = false
                     } else {
                         val language = if (bg) "bg" else "en"
-                        val catalogNames = repo.getStevoraCapabilityCatalogJson(language)
-                            ?.let { adaptiveOverviewNames(it, language) }
                         val raw = repo.getStevoraManifestJson(language)
                         val valid = raw != null && StevoraHomeProjection.apply(server.id, raw)
                         if (!valid) StevoraHomeProjection.clear(server.id)
                         val manifest = if (valid) StevoraHomeProjection.home.value[server.id] else null
-                        val readableIds = catalogNames?.keys
+                        val presentation = manifest?.let {
+                            parseStevoraDeviceCatalog(repo.getStevoraCapabilityCatalogJson(language), it.installationId, language)
+                        }?.devices
+                        val readableIds = presentation?.keys
                             ?: manifest?.entityMappings?.values?.flatten().orEmpty().toSet()
                         val current = snapshot.filter {
                             it.entityId in readableIds &&
@@ -159,15 +144,16 @@ internal fun StevoraHomeOverview(
                                 "cool" -> if (bg) "Охлаждане" else "Cooling"
                                 else -> available(mode).replace('_', ' ')
                             }
-                            climateTitle = catalogNames?.get(ac?.entityId)?.takeIf { it.isNotBlank() }
+                            climateTitle = ac?.entityId?.let { presentation?.get(it)?.name }
                                 ?: manifest?.localizedEntityNames?.get(ac?.entityId)
                                 ?: if (bg) "Климатизация" else "Climate"
                             fanState = available(fan?.state)
                             activeLights = current.values.count {
-                                it.domain == "light" && it.state == "on"
+                                val category = presentation?.get(it.entityId)?.category ?: it.domain
+                                category in setOf("light", "lighting") && it.state == "on"
                             }
                         }
-                        online = catalogNames != null || manifest != null
+                        online = manifest != null
                         publish()
                         kotlinx.coroutines.withTimeoutOrNull(20_000L) {
                             changes.collect { event ->

@@ -13,11 +13,29 @@ import org.robolectric.RobolectricTestRunner
 @RunWith(RobolectricTestRunner::class)
 class StevoraAdaptiveContractTest {
     @Test
+    fun coolingRangePreservesHalfStepsAndTemperatureScale() {
+        val attributes = mapOf(
+            "temperature" to 30.5, "min_temp" to 16, "max_temp" to 88,
+            "target_temp_step" to 0.5, "hvac_modes" to listOf("cool", "off"),
+        )
+        val range = requireNotNull(stevoraTemperatureRange(attributes, "°C"))
+        assertEquals(31.0, range.max, 0.0)
+        assertEquals(30.0, requireNotNull(range.lower), 0.0)
+        assertEquals(31.0, requireNotNull(range.higher), 0.0)
+        assertNull(stevoraTemperatureRange(attributes + ("temperature" to 31), "°C")?.higher)
+        assertEquals(88.0, requireNotNull(stevoraTemperatureRange(attributes, "°F")).max, 0.0)
+    }
+
+    @Test
     fun sharedFixturePreservesScopeAndTypedActions() {
         val fixturePath = System.getenv("STEVORA_ADAPTIVE_FIXTURE")
         assumeNotNull(fixturePath)
         val fixture = File(requireNotNull(fixturePath)).readText()
         val actions = requireNotNull(parseStevoraAdaptiveActions(fixture, "fixture-home-a", "bg"))
+
+        val presentation = requireNotNull(parseStevoraDeviceCatalog(fixture, "fixture-home-a", "bg"))
+        assertEquals("climate", presentation.devices.getValue("climate.fixture").category)
+        assertNull(parseStevoraDeviceCatalog(fixture, "fixture-home-b", "bg"))
 
         val mode = actions.getValue("climate.fixture").first { it.id == "hvac_mode" }
         assertEquals("registry:air", mode.capabilityId)
