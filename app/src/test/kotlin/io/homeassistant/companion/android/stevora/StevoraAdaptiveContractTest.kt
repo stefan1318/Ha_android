@@ -2,6 +2,7 @@ package io.homeassistant.companion.android.stevora
 
 import android.app.Application
 import java.io.File
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -52,5 +53,19 @@ class StevoraAdaptiveContractTest {
         assertNull(parseStevoraAdaptiveActions(fixture, "fixture-home-b", "bg"))
         val future = JSONObject(fixture).put("schema_version", 2).toString()
         assertNull(parseStevoraAdaptiveActions(future, "fixture-home-a", "bg"))
+        val experience = JSONObject(future).put(
+            "navigation",
+            JSONArray(
+                """
+                [
+                  {"template":"capability_grid","category":"energy","labels":{"bg":"Енергия"}},
+                  {"template":"future","category":"unknown","labels":{"bg":"Unknown"}}
+                ]
+                """.trimIndent(),
+            ),
+        ).toString()
+        val pages = requireNotNull(parseStevoraDeviceCatalog(experience, "fixture-home-a", "bg"))
+        assertEquals(mapOf("energy" to "Енергия"), pages.categories)
+        assertNull(parseStevoraAdaptiveActions(experience, "fixture-home-b", "bg"))
     }
 }

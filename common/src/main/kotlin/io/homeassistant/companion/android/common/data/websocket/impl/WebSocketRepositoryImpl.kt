@@ -113,8 +113,8 @@ class WebSocketRepositoryImpl internal constructor(
     override suspend fun getStevoraCapabilityCatalogJson(language: String): String? {
         val response = webSocketCore.sendMessage(
             mapOf(
-                "type" to "stevora/os/v1/capabilities",
-                "schema_version" to 1,
+                "type" to "stevora/os/v2/experience",
+                "schema_version" to 2,
                 "language" to if (language == "bg") "bg" else "en",
             ),
         )

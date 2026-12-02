@@ -37,6 +37,19 @@ internal data class StevoraAdaptiveAction(
     val parameters: Map<String, StevoraAdaptiveParameter>,
 )
 
+private const val LEGACY_CATALOG_VERSION = 1
+private const val EXPERIENCE_VERSION = 2
+private const val CAPABILITY_GRID = "capability_grid"
+
+private fun JSONObject.matchesCatalog(installationId: String): Boolean {
+    if (installationId.isBlank() || optString("installation_id") != installationId) return false
+    return when (optInt("schema_version")) {
+        LEGACY_CATALOG_VERSION -> true
+        EXPERIENCE_VERSION -> optJSONArray("navigation") != null
+        else -> false
+    }
+}
+
 internal fun parseStevoraAdaptiveActions(
     payload: String?,
     installationId: String,
@@ -45,7 +58,7 @@ internal fun parseStevoraAdaptiveActions(
     if (payload == null) return null
     return try {
         val catalog = JSONObject(payload)
-        if (catalog.getInt("schema_version") != 1 || catalog.getString("installation_id") != installationId) return null
+        if (!catalog.matchesCatalog(installationId)) return null
         val capabilities = catalog.getJSONArray("capabilities")
         buildMap {
             for (index in 0 until capabilities.length()) {
@@ -98,9 +111,10 @@ internal fun parseStevoraDeviceCatalog(
     if (payload == null) return null
     return try {
         val catalog = JSONObject(payload)
-        if (catalog.getInt("schema_version") != 1 || catalog.getString("installation_id") != installationId) return null
+        if (!catalog.matchesCatalog(installationId)) return null
         val capabilities = catalog.getJSONArray("capabilities")
-        val systems = catalog.getJSONArray("systems")
+        val isExperience = catalog.getInt("schema_version") == EXPERIENCE_VERSION
+        val pages = catalog.getJSONArray(if (isExperience) "navigation" else "systems")
         val devices = buildMap {
             for (index in 0 until capabilities.length()) {
                 val item = capabilities.getJSONObject(index)
@@ -115,8 +129,9 @@ internal fun parseStevoraDeviceCatalog(
             }
         }
         val labels = buildMap {
-            for (index in 0 until systems.length()) {
-                val item = systems.getJSONObject(index)
+            for (index in 0 until pages.length()) {
+                val item = pages.getJSONObject(index)
+                if (isExperience && item.optString("template") != CAPABILITY_GRID) continue
                 val category = item.getString("category")
                 if (category != "general") put(category, item.optJSONObject("labels")?.optString(language) ?: category)
             }
