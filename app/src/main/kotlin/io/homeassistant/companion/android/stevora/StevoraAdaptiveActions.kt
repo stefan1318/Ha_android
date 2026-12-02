@@ -12,6 +12,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 
@@ -98,9 +99,38 @@ internal fun parseStevoraAdaptiveActions(
 
 internal data class StevoraDevicePresentation(val category: String, val name: String?, val icon: String?)
 
+internal data class StevoraClimateGroup(val areaId: String?, val entityIds: Set<String>)
+
+private fun parseClimateGroups(catalog: JSONObject, entitiesByCapability: Map<String, String>): Map<String, List<StevoraClimateGroup>> {
+    val systems = catalog.optJSONArray("climate") ?: return emptyMap()
+    return buildMap<String, MutableList<StevoraClimateGroup>> {
+        for (index in 0 until systems.length()) {
+            val system = systems.getJSONObject(index)
+            val groups = getOrPut(system.getString("category")) { mutableListOf() }
+            val equipment = system.getJSONArray("system_capability_ids").entityIds(entitiesByCapability)
+            if (equipment.isNotEmpty()) groups.add(StevoraClimateGroup(null, equipment))
+            val zones = system.getJSONArray("zones")
+            for (zoneIndex in 0 until zones.length()) {
+                val zone = zones.getJSONObject(zoneIndex)
+                val readings = zone.getJSONArray("observation_ids").entityIds(entitiesByCapability)
+                val controller = entitiesByCapability[zone.optString("controller_id")]
+                val entityIds = if (controller == null) readings else readings + controller
+                if (entityIds.isNotEmpty()) groups.add(StevoraClimateGroup(zone.getString("area_id"), entityIds))
+            }
+        }
+    }
+}
+
+private fun JSONArray.entityIds(entitiesByCapability: Map<String, String>): Set<String> = buildSet {
+    for (index in 0 until length()) {
+        entitiesByCapability[optString(index)]?.let(::add)
+    }
+}
+
 internal data class StevoraDeviceCatalog(
     val devices: Map<String, StevoraDevicePresentation>,
     val categories: Map<String, String>,
+    val climateGroups: Map<String, List<StevoraClimateGroup>>,
 )
 
 internal fun parseStevoraDeviceCatalog(
@@ -136,7 +166,13 @@ internal fun parseStevoraDeviceCatalog(
                 if (category != "general") put(category, item.optJSONObject("labels")?.optString(language) ?: category)
             }
         }
-        StevoraDeviceCatalog(devices, labels)
+        val entitiesByCapability = buildMap {
+            for (index in 0 until capabilities.length()) {
+                val item = capabilities.getJSONObject(index)
+                put(item.getString("id"), item.getString("entity_id"))
+            }
+        }
+        StevoraDeviceCatalog(devices, labels, parseClimateGroups(catalog, entitiesByCapability))
     } catch (_: JSONException) {
         null
     }

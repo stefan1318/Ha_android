@@ -64,6 +64,19 @@ class StevoraAdaptiveContractTest {
                 """.trimIndent(),
             ),
         ).toString()
+        val withClimate = JSONObject(experience).put(
+            "climate",
+            JSONArray(
+                """
+                [{
+                  "category":"climate","system_capability_ids":[],
+                  "zones":[{"area_id":"workroom","controller_id":"registry:air","observation_ids":["unknown"]}]
+                }]
+                """.trimIndent(),
+            ),
+        ).toString()
+        val groups = requireNotNull(parseStevoraDeviceCatalog(withClimate, "fixture-home-a", "bg")).climateGroups
+        assertEquals(listOf(StevoraClimateGroup("workroom", setOf("climate.fixture"))), groups["climate"])
         val pages = requireNotNull(parseStevoraDeviceCatalog(experience, "fixture-home-a", "bg"))
         assertEquals(mapOf("energy" to "Енергия"), pages.categories)
         assertNull(parseStevoraAdaptiveActions(experience, "fixture-home-b", "bg"))

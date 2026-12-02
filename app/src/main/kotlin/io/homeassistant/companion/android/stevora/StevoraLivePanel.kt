@@ -137,6 +137,7 @@ internal fun StevoraLivePanel(initialRoom: String = "all") {
     var temperatureUnit by remember { mutableStateOf<String?>(null) }
     var deviceCategories by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var selectedCategory by remember { mutableStateOf<String?>(null) }
+    var climateGroups by remember { mutableStateOf<Map<String, List<StevoraClimateGroup>>>(emptyMap()) }
     var activeServerId by remember { mutableStateOf<Int?>(null) }
     var temperatureSensorId by remember { mutableStateOf<String?>(null) }
     var humiditySensorId by remember { mutableStateOf<String?>(null) }
@@ -180,6 +181,7 @@ internal fun StevoraLivePanel(initialRoom: String = "all") {
                         entities = emptyList()
                         selectedCategory = null
                         deviceCategories = emptyMap()
+                        climateGroups = emptyMap()
                         temperatureUnit = null
                         roomOrder = emptyList()
                         roomNames = emptyMap()
@@ -227,6 +229,7 @@ internal fun StevoraLivePanel(initialRoom: String = "all") {
                         val deviceCatalog = parseStevoraDeviceCatalog(rawCatalog, manifest.installationId, language)
                         temperatureUnit = repo.getConfig()?.unitSystem?.get("temperature")
                         deviceCategories = deviceCatalog?.categories.orEmpty()
+                        climateGroups = deviceCatalog?.climateGroups.orEmpty()
                         if (selectedCategory !in deviceCategories.keys) selectedCategory = null
 
                         // The entity registry marks HA-hidden and config/diagnostic helpers.
@@ -546,18 +549,27 @@ internal fun StevoraLivePanel(initialRoom: String = "all") {
                     }
                 }
             }
-            (if (selectedRoom == "all") roomOrder else listOf(selectedRoom)).forEach { room ->
+            val selectedRooms = if (selectedRoom == "all") roomOrder else listOf(selectedRoom)
+            val climate = climateGroups[selectedCategory]
+            val groups = if (climate.isNullOrEmpty()) {
+                selectedRooms.map { room ->
+                    StevoraClimateGroup(room, panelControls.filter {
+                        it.room == room && (selectedCategory == null || it.category == selectedCategory)
+                    }.map { it.id }.toSet())
+                }
+            } else {
+                climate.filter { selectedRoom == "all" || it.areaId == selectedRoom }
+            }
+            groups.forEach { section ->
                 val items = panelControls
-                    .filter {
-                        it.room == room &&
-                            (!favoritesOnly || it.id in favorites) &&
-                            (selectedCategory == null || it.category == selectedCategory)
-                    }
+                    .filter { it.id in section.entityIds && (!favoritesOnly || it.id in favorites) }
                     .mapNotNull { control ->
                         entities.firstOrNull { it.entityId == control.id }?.let { control to it }
                     }
                 if (items.isNotEmpty()) {
-                    Text(roomNames[room] ?: room, color = white, fontSize = 21.sp)
+                    val title = section.areaId?.let { roomNames[it] ?: it }
+                        ?: localized(bgLanguage, "Обща система", "Shared system")
+                    Text(title, color = white, fontSize = 21.sp)
                     items.chunked(columns).forEach { group ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -657,7 +669,7 @@ internal fun StevoraLivePanel(initialRoom: String = "all") {
                                     if (expanded) {
                                         AlertDialog(
                                             onDismissRequest = { expanded = false },
-                                            title = { Text(listOfNotNull(controlName, roomNames[room]).joinToString(" · ")) },
+                                            title = { Text(listOfNotNull(controlName, roomNames[control.room]).joinToString(" · ")) },
                                             confirmButton = {
                                                 TextButton(onClick = { expanded = false }) {
                                                     Text(localized(bgLanguage, "Затвори", "Close"))
