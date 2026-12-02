@@ -139,6 +139,7 @@ internal fun StevoraLivePanel(initialRoom: String = "all") {
     var selectedCategory by remember { mutableStateOf<String?>(null) }
     var climateGroups by remember { mutableStateOf<Map<String, List<StevoraClimateGroup>>>(emptyMap()) }
     var activeServerId by remember { mutableStateOf<Int?>(null) }
+    var activeInstallationId by remember { mutableStateOf<String?>(null) }
     var temperatureSensorId by remember { mutableStateOf<String?>(null) }
     var humiditySensorId by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
@@ -178,6 +179,7 @@ internal fun StevoraLivePanel(initialRoom: String = "all") {
                 } else {
                     if (activeServerId != server.id) {
                         // Clear the prior home's visible UI before any network request.
+                        activeInstallationId = null
                         entities = emptyList()
                         selectedCategory = null
                         deviceCategories = emptyMap()
@@ -271,6 +273,7 @@ internal fun StevoraLivePanel(initialRoom: String = "all") {
                             }.distinctBy { it.id }
                             val allowed = display.map { it.id }.toSet()
                             activeServerId = server.id
+                            activeInstallationId = manifest.installationId
                             roomOrder = sourceRooms.map { it.id }
                             roomNames = sourceRooms.associate { it.id to it.name }
                             panelControls = display
@@ -325,6 +328,7 @@ internal fun StevoraLivePanel(initialRoom: String = "all") {
         parameters: Map<String, Any>,
         confirmed: Boolean,
     ) {
+        val installationId = activeInstallationId ?: return
         if (target == null ||
             target != activeServerId ||
             !liveConnected ||
@@ -338,8 +342,9 @@ internal fun StevoraLivePanel(initialRoom: String = "all") {
         busy = entity.entityId
         scope.launch {
             try {
-                if (manager.getServer()?.id != target) return@launch
+                if (manager.getServer()?.id != target || activeInstallationId != installationId) return@launch
                 val accepted = manager.webSocketRepository(target).executeStevoraCapabilityAction(
+                    installationId,
                     action.capabilityId,
                     action.id,
                     parameters,

@@ -55,6 +55,7 @@ import io.homeassistant.companion.android.common.util.toHexString
 import io.homeassistant.companion.android.database.server.ServerUserInfo
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
+import java.util.UUID
 import kotlinx.coroutines.flow.Flow
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -96,19 +97,31 @@ class WebSocketRepositoryImpl internal constructor(
     }
 
     override suspend fun executeStevoraCapabilityAction(
+        installationId: String,
         capabilityId: String,
         actionId: String,
         parameters: Map<String, Any>,
         confirmed: Boolean,
-    ): Boolean = webSocketCore.sendMessage(
-        mapOf(
-            "type" to "stevora/os/v1/capabilities/action",
-            "capability_id" to capabilityId,
-            "action_id" to actionId,
-            "parameters" to parameters,
-            "confirmed" to confirmed,
-        ),
-    )?.success == true
+    ): Boolean {
+        val requestId = UUID.randomUUID().toString().replace("-", "")
+        val response = webSocketCore.sendMessage(
+            mapOf(
+                "type" to "stevora/os/v2/experience/action",
+                "schema_version" to 2,
+                "installation_id" to installationId,
+                "request_id" to requestId,
+                "capability_id" to capabilityId,
+                "action_id" to actionId,
+                "parameters" to parameters,
+                "confirmed" to confirmed,
+            ),
+        )
+        if (response?.success != true) return false
+        val receipt = response.result as? JsonObject ?: return false
+        return receipt["installation_id"] == JsonPrimitive(installationId) &&
+            receipt["request_id"] == JsonPrimitive(requestId) &&
+            receipt["status"] == JsonPrimitive("accepted")
+    }
 
     override suspend fun getStevoraCapabilityCatalogJson(language: String): String? {
         val response = webSocketCore.sendMessage(

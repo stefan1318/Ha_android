@@ -41,8 +41,9 @@ interface WebSocketRepository {
     fun shutdown()
     suspend fun sendPing(): Boolean
     suspend fun getCurrentUser(): CurrentUserResponse?
-    /** Optional STEVORA manifest through the existing authenticated connection. */
+    /** Execute a STEVORA capability action within the expected installation. */
     suspend fun executeStevoraCapabilityAction(
+        installationId: String,
         capabilityId: String,
         actionId: String,
         parameters: Map<String, Any>,
