@@ -198,8 +198,8 @@ internal fun StevoraHomeOverview(
             shape = RoundedCornerShape(26.dp),
             colors = CardDefaults.cardColors(containerColor = StevoraDesign.surfaceRaised),
         ) {
-            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                Text("CLIMATE CENTER", color = homeText, fontSize = 20.sp)
+            Column(Modifier.fillMaxWidth().background(StevoraDesign.hero).padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                Text(if (bg) "Климатичен център" else "Climate Center", color = homeText, fontSize = 20.sp)
                 Text(climateTitle + " • " + (if (bg) "данни в реално време" else "live readings"),
                     color = homeMuted, fontSize = 12.sp)
                 Row(

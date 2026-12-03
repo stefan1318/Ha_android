@@ -316,9 +316,9 @@ class StevoraWallPanelActivity : ComponentActivity() {
             }
         }
 
-        Column(Modifier.fillMaxSize().background(StevoraDesign.background)) {
+        Column(Modifier.fillMaxSize().background(StevoraDesign.gradient)) {
             Row(
-                Modifier.fillMaxWidth().padding(12.dp),
+                Modifier.fillMaxWidth().background(StevoraDesign.hero).padding(horizontal = 18.dp, vertical = 14.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Text(
@@ -326,12 +326,20 @@ class StevoraWallPanelActivity : ComponentActivity() {
                     Modifier.combinedClickable(onClick = {}, onLongClick = { if (pinConfigured) pinDialog = true }),
                     color = StevoraDesign.accent,
                 )
-                Text(
-                    if (locked) tr("Защитен киоск", "Secure kiosk")
-                    else if (active) tr("Цял екран · без заключване", "Fullscreen · no device lock")
-                    else tr("Настройване на стенен панел", "Wall Panel setup"),
-                    color = MaterialTheme.colorScheme.onBackground,
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(
+                        if (configuration != null) tr("Свързан", "Online") else tr("Без активна сесия", "No active session"),
+                        color = if (configuration != null) StevoraDesign.success else StevoraDesign.muted,
+                        style = MaterialTheme.typography.labelLarge,
+                    )
+                    Text(
+                        if (locked) tr("Защитен киоск", "Secure kiosk")
+                        else if (active) tr("Цял екран · без заключване", "Fullscreen · no device lock")
+                        else tr("Настройване на стенен панел", "Wall Panel setup"),
+                        color = StevoraDesign.muted,
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                }
             }
             if (active && configuration != null && !maintenance) {
                 if (configuration.voice) {
