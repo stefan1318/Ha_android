@@ -322,14 +322,7 @@ internal fun StevoraLivePanel(initialRoom: String = "all", wallPanel: StevoraWal
                             // state-change events keep the previous server's stream alive.
                             kotlinx.coroutines.withTimeoutOrNull(20_000L) {
                                 for (event in received) {
-                                    if (event.entityId !in observed) continue
-                                    val current = entities.firstOrNull { it.entityId == event.entityId }
-                                    val eventState = event.newState ?: event.oldState
-                                    if (current != null && eventState != null && eventState.lastUpdated < current.lastUpdated) {
-                                        continue
-                                    }
-                                    entities = entities.filterNot { it.entityId == event.entityId } +
-                                        listOfNotNull(event.newState)
+                                    entities = applyStevoraStateEvent(entities, observed, event)
                                 }
                             }
                             status = localized(bgLanguage, "Опресняване на STEVORA…", "Refreshing STEVORA…")

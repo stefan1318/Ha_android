@@ -6,8 +6,10 @@ import android.util.AtomicFile
 import java.io.*
 import java.nio.ByteOrder
 import kotlin.math.*
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Local speaker-dependent acoustic templates. Samples and features stay in app storage. */
 internal object StevoraPhraseModel {
@@ -183,12 +185,17 @@ internal object StevoraPhraseModel {
             var ambient = 70.0
             while (true) {
                 currentCoroutineContext().ensureActive()
-                var filled = 0
-                while (filled < window) {
-                    val n = mic.read(frame, filled, window - filled)
-                    require(n > 0)
-                    filled += n
+                val filled = withTimeoutOrNull(2_500L) {
+                    var offset = 0
+                    while (offset < window) {
+                        currentCoroutineContext().ensureActive()
+                        val size = mic.read(frame, offset, window - offset, AudioRecord.READ_NON_BLOCKING)
+                        check(size >= 0) { "Microphone read failed: $size" }
+                        if (size == 0) delay(10L) else offset += size
+                    }
+                    true
                 }
+                check(filled == true) { "Microphone supplied no complete frame" }
                 val level = rms(frame, 0)
                 val speech = level > max(120.0, ambient * 2.6)
                 if (!speech && used == 0) {

@@ -54,6 +54,9 @@ interface WebSocketRepository {
     /** Enroll or refresh a wall panel on the authenticated server. */
     suspend fun stevoraPanelSession(installationId: String, panelId: String, name: String? = null): String? = null
 
+    /** Obtain installation-scoped arbitration for an automatic panel wake. */
+    suspend fun claimStevoraPanelVoice(installationId: String, panelId: String, pipelineId: String): Boolean = false
+
     /** Read the authorized state projection for an approved panel. */
     suspend fun getStevoraPanelStates(installationId: String, panelId: String): List<EntityResponse>? = null
 

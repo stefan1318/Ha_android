@@ -242,6 +242,13 @@ class StevoraWallPanelActivity : ComponentActivity() {
                 manager.getServer()?.id != session.serverId || approvedSession != session ||
                 !resumed || muted || maintenance || !microphoneAllowed
             ) return false
+            if (wake && withTimeoutOrNull(SESSION_REQUEST_TIMEOUT_MS) {
+                    socket.claimStevoraPanelVoice(session.installationId, session.panelId, session.pipelineId)
+                } != true
+            ) return false
+            if (approvedSession != session || !resumed || muted || maintenance || !microphoneAllowed ||
+                manager.getServer()?.id != session.serverId
+            ) return false
             startActivity(AssistActivity.newInstance(
                 this, session.serverId, session.pipelineId, wakeWordPhrase = if (wake) "Hey Stevora" else null,
             ))

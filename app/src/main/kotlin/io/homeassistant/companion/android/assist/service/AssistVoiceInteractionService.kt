@@ -42,11 +42,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import timber.log.Timber
 
 /**
@@ -222,29 +225,49 @@ class AssistVoiceInteractionService : VoiceInteractionService() {
                 android.util.Log.w("StevoraWake", "Background listener not started: $unavailable")
                 return@launch
             }
+            val service = this@AssistVoiceInteractionService
+            fun optedIn(): Boolean = isServiceReady && !isTornDown &&
+                stevoraVoice.automaticListening && stevoraVoice.backgroundServerId == serverId &&
+                hasRecordAudioPermission() && isActiveService(service) &&
+                NotificationManagerCompat.from(service).areNotificationsEnabled()
+
             val socket = serverManager.webSocketRepository(serverId)
-            val pipeline = socket.resolveStevoraPipeline()?.takeIf { it.sttEngine != null }
-            if (pipeline == null) {
-                android.util.Log.w("StevoraWake", "Background listener not started: no authorized STT pipeline")
-                return@launch
-            }
-            if (stevoraVoice.backgroundServerId != serverId || serverManager.getServer()?.id != serverId) return@launch
-            try {
-                startForegroundWithNotification(StevoraConfiguration.WAKE_PHRASE)
-                withContext(Dispatchers.IO) { StevoraPhraseModel.listen(samples) }
-                val selected = socket.resolveStevoraPipeline()
-                if (stevoraVoice.automaticListening && stevoraVoice.backgroundServerId == serverId &&
-                    serverManager.getServer()?.id == serverId && selected?.id == pipeline.id &&
-                    selected?.sttEngine != null && isActiveService(this@AssistVoiceInteractionService)
-                ) {
-                    launchAssist(StevoraConfiguration.WAKE_PHRASE, serverId, pipeline.id)
-                }
+            suspend fun resolvePipeline() = try {
+                withTimeoutOrNull(8_000L) { socket.resolveStevoraPipeline() }?.takeIf { it.sttEngine != null }
             } catch (e: CancellationException) {
                 throw e
-            } catch (e: Exception) {
-                android.util.Log.w("StevoraWake", "Background microphone stopped: ${e.javaClass.simpleName}")
-            } finally {
-                stopForegroundCompat()
+            } catch (_: Exception) {
+                null
+            }
+
+            var retryDelay = 2_000L
+            while (isActive && optedIn() && serverManager.getServer()?.id == serverId) {
+                val pipeline = resolvePipeline()
+                if (pipeline == null) {
+                    delay(retryDelay)
+                    retryDelay = (retryDelay * 2).coerceAtMost(30_000L)
+                    continue
+                }
+                if (!optedIn() || serverManager.getServer()?.id != serverId) return@launch
+                retryDelay = 2_000L
+                try {
+                    startForegroundWithNotification(StevoraConfiguration.WAKE_PHRASE)
+                    withContext(Dispatchers.IO) { StevoraPhraseModel.listen(samples) }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    android.util.Log.w("StevoraWake", "Background microphone stopped: ${e.javaClass.simpleName}")
+                    return@launch
+                } finally {
+                    stopForegroundCompat()
+                }
+                if (!optedIn() || serverManager.getServer()?.id != serverId) return@launch
+                val selected = resolvePipeline()
+                if (optedIn() && serverManager.getServer()?.id == serverId && selected?.id == pipeline.id) {
+                    launchAssist(StevoraConfiguration.WAKE_PHRASE, serverId, pipeline.id)
+                    return@launch
+                }
+                delay(retryDelay)
             }
         }
     }

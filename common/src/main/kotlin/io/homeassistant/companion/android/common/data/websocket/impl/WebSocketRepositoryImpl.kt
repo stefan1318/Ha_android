@@ -143,6 +143,21 @@ class WebSocketRepositoryImpl internal constructor(
     override suspend fun getStevoraPanelStateChanges(installationId: String, panelId: String): Flow<StateChangedEvent>? =
         webSocketCore.subscribeTo("stevora/os/v2/panel/states/subscribe", panelStateScope(installationId, panelId))
 
+    override suspend fun claimStevoraPanelVoice(installationId: String, panelId: String, pipelineId: String): Boolean {
+        val response = webSocketCore.sendMessage(
+            panelStateScope(installationId, panelId) + mapOf(
+                "type" to "stevora/os/v2/panel/voice/claim",
+                "pipeline_id" to pipelineId,
+            ),
+        )
+        if (response?.success != true) return false
+        val receipt = response.result as? JsonObject ?: return false
+        return receipt["installation_id"] == JsonPrimitive(installationId) &&
+            receipt["panel_id"] == JsonPrimitive(panelId) &&
+            receipt["pipeline_id"] == JsonPrimitive(pipelineId) &&
+            receipt["granted"] == JsonPrimitive(true)
+    }
+
     private fun panelStateScope(installationId: String, panelId: String) = mapOf(
         "schema_version" to 2,
         "installation_id" to installationId,
