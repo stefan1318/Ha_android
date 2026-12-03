@@ -201,6 +201,13 @@ class StevoraWallPanelActivity : ComponentActivity() {
             if (active && resumed && !maintenance) locked = kiosk.enter(configuration?.kiosk == true || kiosk.locked)
             if (!active && kiosk.locked) kiosk.leave()
         }
+        // Android can report LOCKED asynchronously after startLockTask().
+        LaunchedEffect(active, resumed, maintenance) {
+            while (active && resumed && !maintenance && isActive) {
+                locked = kiosk.locked
+                delay(1_000L)
+            }
+        }
         LaunchedEffect(maintenance, configuration?.kiosk) {
             if (maintenance && configuration?.kiosk == true) {
                 delay(MAINTENANCE_TIMEOUT_MS)
