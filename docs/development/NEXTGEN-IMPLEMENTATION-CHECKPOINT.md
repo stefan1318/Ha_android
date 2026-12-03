@@ -4,8 +4,8 @@ Checkpoint for the coordinated implementation. The commits below identify the so
 
 | Product | Branch | Code baseline | PR |
 | --- | --- | --- | --- |
-| OS 1.3.0 | `codex/unified-nextgen-os` | [`fb909280741279e8d1cc2e11687fd0462605a1b1`](https://github.com/stefan1318/stevora-home-assistant-apps/commit/fb909280741279e8d1cc2e11687fd0462605a1b1) | [#48](https://github.com/stefan1318/stevora-home-assistant-apps/pull/48) |
-| Android 2.3.0 | `codex/unified-nextgen-android` | [`f16d7ffdee61cc850301f6bd7357475d78aadad0`](https://github.com/stefan1318/Ha_android/commit/f16d7ffdee61cc850301f6bd7357475d78aadad0) | [#8](https://github.com/stefan1318/Ha_android/pull/8) |
+| OS 1.3.0 | `codex/unified-nextgen-os` | [`c23724c4c59241658e190674fe8a4888f67392a8`](https://github.com/stefan1318/stevora-home-assistant-apps/commit/c23724c4c59241658e190674fe8a4888f67392a8) | [#48](https://github.com/stefan1318/stevora-home-assistant-apps/pull/48) |
+| Android 2.3.0 | `codex/unified-nextgen-android` | [`aab27290d30429dd40b8c05a5b1d527e2a222248`](https://github.com/stefan1318/Ha_android/commit/aab27290d30429dd40b8c05a5b1d527e2a222248) | [#8](https://github.com/stefan1318/Ha_android/pull/8) |
 | iOS 2.7.0 | `codex/unified-nextgen-ios` | [`0bdeafa7c1f6488e7ead9dd9a65c3f67c58fc2e6`](https://github.com/stefan1318/stevora-ios-private/commit/0bdeafa7c1f6488e7ead9dd9a65c3f67c58fc2e6) | [#3](https://github.com/stefan1318/stevora-ios-private/pull/3) |
 
 ## DONE
@@ -26,6 +26,9 @@ Checkpoint for the coordinated implementation. The commits below identify the so
 
 - #47 Android background microphone. The system assistant restores the explicit panel opt-in from local storage and verifies the approved panel and assigned pipeline before opening the foreground microphone. While recording it rechecks Android permission and server authorization, releases on loss and reauthorizes on reconnect. Both panel wake listeners share a microphone guard. No boot receiver launches the microphone. The Android STEVORA and Assist service unit suites passed 49 tests.
 
+- Hub settings now request private atomic writes. A regression test proves that an unflushed journal tail is not fabricated after restart and that the epoch reset invalidates the old cursor. OS 115 Python tests passed.
+- #47 Wall Panel diagnostics use a vendor adapter probe contract for LED, RS485, PoE and DSP. Without an adapter these are SDK dependent. A failing adapter does not hide working platform capabilities. Android 50 STEVORA and Assist service tests passed. iOS Swift contracts and both signing settings checks passed.
+
 ## PARTIAL
 
 - Home Hub 2.9. Recovery serves a bounded private journal. It restores event metadata across restarts without persisting entity values. After restart the reset response carries current states drawn from Home Assistant. Sudden power loss can discard events not yet flushed by the delayed save. Live integration across all three clients and full runtime discovery acceptance remain open.
@@ -36,9 +39,9 @@ Checkpoint for the coordinated implementation. The commits below identify the so
 
 - Exercise the Hub recovery contract against a running Home Assistant installation with both mobile clients. Validate subscription, restart, permission revocation and runtime discovery end to end using a test home.
 - Use a provisioned test panel to exercise `AssistVoiceInteractionService.onReady` after reboot, screen-off capture, foreground indicator and stop action, OS permission revocation, network loss and reconnection, and the assigned Assist pipeline handoff. No device was attached to ADB during the local checks.
-- Complete applicable UI audit and recovery checks from #44 and optional hardware adapters and fallback tests from #47.
+- Continue the #44 P1 backup metadata in `distribution/native-image/web/app.js` (`backupView`). Add a browser fixture for destination and size metadata, and cover the supported restore route. Complete the remaining audit and recovery checks before final release dispatch.
 
-## BLOCKED / external acceptance
+## PENDING OWNER TESTS
 
 - Device Owner, wakeword with the screen off/reboot, and OEM checks require a provisioned physical Android device for final acceptance. The absence of that device does not block software implementation.
 - No OTA publication has been attempted for 1.3.0. The official `.github/workflows/stevora-os-release.yml` is registered and active. The authorized `stevora-os-lab-v1.3.0` tag path uses the existing administrator check and publisher credentials, builds both target images, signs and verifies bundles, and verifies the published assets in the same LAB feed used by Update Center. UTM QEMU smoke and Pi 4 build are part of the workflow. Physical boot and rollback remain separate checks. Wait for CODE COMPLETE before creating the tag.
