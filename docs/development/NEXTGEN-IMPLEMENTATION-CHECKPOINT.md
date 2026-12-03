@@ -5,7 +5,7 @@ Checkpoint for the coordinated implementation. The commits below identify the so
 | Product | Branch | Code baseline | PR |
 | --- | --- | --- | --- |
 | OS 1.3.0 | `codex/unified-nextgen-os` | [`fb909280741279e8d1cc2e11687fd0462605a1b1`](https://github.com/stefan1318/stevora-home-assistant-apps/commit/fb909280741279e8d1cc2e11687fd0462605a1b1) | [#48](https://github.com/stefan1318/stevora-home-assistant-apps/pull/48) |
-| Android 2.3.0 | `codex/unified-nextgen-android` | [`7b65a42fff0a8aae2a52310ea918e690537c98bd`](https://github.com/stefan1318/Ha_android/commit/7b65a42fff0a8aae2a52310ea918e690537c98bd) | [#8](https://github.com/stefan1318/Ha_android/pull/8) |
+| Android 2.3.0 | `codex/unified-nextgen-android` | [`f16d7ffdee61cc850301f6bd7357475d78aadad0`](https://github.com/stefan1318/Ha_android/commit/f16d7ffdee61cc850301f6bd7357475d78aadad0) | [#8](https://github.com/stefan1318/Ha_android/pull/8) |
 | iOS 2.7.0 | `codex/unified-nextgen-ios` | [`0bdeafa7c1f6488e7ead9dd9a65c3f67c58fc2e6`](https://github.com/stefan1318/stevora-ios-private/commit/0bdeafa7c1f6488e7ead9dd9a65c3f67c58fc2e6) | [#3](https://github.com/stefan1318/stevora-ios-private/pull/3) |
 
 ## DONE
@@ -24,16 +24,18 @@ Checkpoint for the coordinated implementation. The commits below identify the so
 
 - Hub pagination. Android drains pending pages promptly and rejects invalid continuation cursors. The native web UI rejects stale, repeated continuation or cross-scope cursors. Android STEVORA JVM tests, 11 Node tests and the Chromium adaptive flow passed. No final release pipeline was dispatched.
 
+- #47 Android background microphone. The system assistant restores the explicit panel opt-in from local storage and verifies the approved panel and assigned pipeline before opening the foreground microphone. While recording it rechecks Android permission and server authorization, releases on loss and reauthorizes on reconnect. Both panel wake listeners share a microphone guard. No boot receiver launches the microphone. The Android STEVORA and Assist service unit suites passed 49 tests.
+
 ## PARTIAL
 
 - Home Hub 2.9. Recovery serves a bounded private journal. It restores event metadata across restarts without persisting entity values. After restart the reset response carries current states drawn from Home Assistant. Sudden power loss can discard events not yet flushed by the delayed save. Live integration across all three clients and full runtime discovery acceptance remain open.
-- [#47](https://github.com/stefan1318/stevora-home-assistant-apps/issues/47). Panel registration, protected kiosk/PIN, scoped commands and foreground wakeword behavior exist. Dedicated Wall Panel background microphone ownership, wakeword across restart and device-level validation of multi-panel coordination remain open. OEM adapters for LED, serial/RS485 and other optional hardware still need implementation or verified device-specific support.
+- [#47](https://github.com/stefan1318/stevora-home-assistant-apps/issues/47). Panel registration, protected kiosk/PIN, scoped commands and foreground wakeword behavior exist. Physical Android acceptance of the background microphone, wakeword across reboot and multi-panel coordination remains open. Android must have STEVORA selected as the system assistant to listen in the background. The foreground Wall Panel listener remains available without the role. OEM adapters for LED, serial/RS485 and other optional hardware still need implementation or verified device-specific support.
 - Full #44–47 acceptance remains open, including all applicable UI regression checks, restoration, and versioned 1.3.0 release acceptance.
 
 ## TODO
 
 - Exercise the Hub recovery contract against a running Home Assistant installation with both mobile clients. Validate subscription, restart, permission revocation and runtime discovery end to end using a test home.
-- Wire approved Wall Panel scope into the Android Assist lifecycle in `AssistVoiceInteractionService`. Cover opt-in, permission revocation, contention with foreground capture, screen-state and restart transitions before physical acceptance.
+- Use a provisioned test panel to exercise `AssistVoiceInteractionService.onReady` after reboot, screen-off capture, foreground indicator and stop action, OS permission revocation, network loss and reconnection, and the assigned Assist pipeline handoff. No device was attached to ADB during the local checks.
 - Complete applicable UI audit and recovery checks from #44 and optional hardware adapters and fallback tests from #47.
 
 ## BLOCKED / external acceptance
