@@ -20,6 +20,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -43,6 +44,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.input.KeyboardType
@@ -69,6 +71,7 @@ class StevoraWallPanelActivity : ComponentActivity() {
     private val pin by lazy { StevoraPanelPin(this) }
     private var lastInteraction by mutableLongStateOf(0L)
     private var microphoneAllowed by mutableStateOf(false)
+    private var ambient by mutableStateOf(false)
     private val microphonePermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
         microphoneAllowed = allowed
     }
@@ -89,6 +92,7 @@ class StevoraWallPanelActivity : ComponentActivity() {
     override fun onUserInteraction() {
         super.onUserInteraction()
         lastInteraction = SystemClock.elapsedRealtime()
+        ambient = false
         if (window.attributes.screenBrightness == IDLE_BRIGHTNESS) setBrightness(WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE)
     }
 
@@ -208,9 +212,11 @@ class StevoraWallPanelActivity : ComponentActivity() {
             } else kiosk.closeMaintenanceSettings()
         }
         LaunchedEffect(active, configuration?.roomId, maintenance, lastInteraction) {
+            ambient = false
             if (active && configuration != null && !maintenance) {
                 delay((lastInteraction + IDLE_TIMEOUT_MS - SystemClock.elapsedRealtime()).coerceAtLeast(0))
                 setBrightness(IDLE_BRIGHTNESS)
+                ambient = true
             }
         }
         DisposableEffect(active, configuration?.proximity) {
@@ -384,7 +390,11 @@ class StevoraWallPanelActivity : ComponentActivity() {
                     }
                     if (message.isNotEmpty()) Text(message, Modifier.padding(12.dp))
                 }
-                StevoraLivePanel(initialRoom = requireNotNull(configuration.roomId), wallPanel = configuration)
+                if (ambient) {
+                    AmbientPanel(::tr)
+                } else {
+                    StevoraLivePanel(initialRoom = requireNotNull(configuration.roomId), wallPanel = configuration)
+                }
             } else if (maintenance) {
                 PanelMaintenance(
                     tr = ::tr,
@@ -442,6 +452,30 @@ class StevoraWallPanelActivity : ComponentActivity() {
                     result
                 },
             )
+        }
+    }
+
+    @Composable
+    private fun AmbientPanel(tr: (String, String) -> String) {
+        val clock = android.text.format.DateFormat.getTimeFormat(this)
+        var time by remember { mutableStateOf(clock.format(java.util.Date())) }
+        LaunchedEffect(clock) {
+            while (isActive) {
+                val now = System.currentTimeMillis()
+                time = clock.format(java.util.Date(now))
+                delay(60_000L - now % 60_000L)
+            }
+        }
+        Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Text(time, style = MaterialTheme.typography.displayLarge, color = StevoraDesign.foreground)
+                OutlinedButton(onClick = ::onUserInteraction) {
+                    Text(tr("Отвори контролите", "Open room controls"))
+                }
+            }
         }
     }
 
