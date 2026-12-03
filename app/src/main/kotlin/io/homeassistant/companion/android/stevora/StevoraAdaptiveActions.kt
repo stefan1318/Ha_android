@@ -1,8 +1,15 @@
 package io.homeassistant.companion.android.stevora
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -12,6 +19,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -232,6 +242,7 @@ internal fun StevoraAdaptiveActionControl(
     action: StevoraAdaptiveAction,
     bg: Boolean,
     enabled: Boolean,
+    reported: Map<String, String> = emptyMap(),
     submit: (Map<String, Any>, Boolean) -> Unit,
 ) {
     var values by remember(action) { mutableStateOf(emptyMap<String, String>()) }
@@ -240,29 +251,58 @@ internal fun StevoraAdaptiveActionControl(
         field.parse(values[key])?.let { key to it }
     }.toMap()
     val ready = enabled && parameters.size == action.parameters.size
-    Column {
-        action.parameters.forEach { (key, field) ->
-            if (field.type == "enum") {
-                field.options.forEach { option ->
-                    FilterChip(
-                        selected = values[key] == option,
-                        onClick = { values = values + (key to option) },
-                        label = { Text(option) },
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = StevoraDesign.cardShape,
+        color = StevoraDesign.surfaceRaised,
+    ) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (action.parameters.isNotEmpty()) Text(action.label, color = StevoraDesign.foreground)
+            action.parameters.forEach { (key, field) ->
+                val selected = values[key] ?: reported[key]?.takeIf { field.parse(it) != null }
+                if (field.type == "enum") {
+                    var expanded by remember(action, key) { mutableStateOf(false) }
+                    Box {
+                        OutlinedButton(enabled = enabled, onClick = { expanded = true }) {
+                            Text(selected ?: if (bg) "Избери стойност" else "Choose value")
+                        }
+                        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                            field.options.forEach { option ->
+                                DropdownMenuItem(text = { Text(option) }, onClick = {
+                                    values = values + (key to option)
+                                    expanded = false
+                                })
+                            }
+                        }
+                    }
+                } else if (key in setOf("brightness_pct", "percentage", "position", "volume_level") &&
+                    field.min.isFinite() && field.max.isFinite() && field.min < field.max
+                ) {
+                    Text(selected ?: "—", color = StevoraDesign.muted)
+                    Slider(
+                        value = (selected?.toFloatOrNull() ?: field.min.toFloat()).coerceIn(field.min.toFloat(), field.max.toFloat()),
+                        onValueChange = { value ->
+                            val wireValue = if (field.type == "integer") value.roundToInt().toString() else value.toString()
+                            values = values + (key to wireValue)
+                        },
+                        enabled = enabled,
+                        valueRange = field.min.toFloat()..field.max.toFloat(),
+                    )
+                } else if (field.type == "number" || field.type == "integer") {
+                    OutlinedTextField(
+                        value = selected.orEmpty(),
+                        onValueChange = { values = values + (key to it) },
+                        label = { Text(action.label) },
+                        enabled = enabled,
+                        singleLine = true,
                     )
                 }
-            } else if (field.type == "number" || field.type == "integer") {
-                OutlinedTextField(
-                    value = values[key].orEmpty(),
-                    onValueChange = { values = values + (key to it) },
-                    label = { Text(key.replace('_', ' ')) },
-                    singleLine = true,
-                )
             }
+            OutlinedButton(
+                enabled = ready,
+                onClick = { if (action.confirmationRequired) confirming = true else submit(parameters, false) },
+            ) { Text(if (action.parameters.isEmpty()) action.label else if (bg) "Приложи" else "Apply") }
         }
-        OutlinedButton(
-            enabled = ready,
-            onClick = { if (action.confirmationRequired) confirming = true else submit(parameters, false) },
-        ) { Text(action.label) }
     }
     if (confirming) {
         AlertDialog(

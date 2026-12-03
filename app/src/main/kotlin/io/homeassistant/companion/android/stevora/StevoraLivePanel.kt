@@ -809,6 +809,16 @@ internal fun StevoraLivePanel(initialRoom: String = "all", wallPanel: StevoraWal
                                                                     action,
                                                                     bgLanguage,
                                                                     canAct,
+                                                                    reported = action.parameters.keys.mapNotNull { key ->
+                                                                        val value = when (key) {
+                                                                            "brightness_pct" -> (entity.attributes["brightness"] as? Number)
+                                                                                ?.let { (it.toDouble() * 100 / 255).toInt() }
+                                                                            "position" -> entity.attributes["current_position"]
+                                                                            "hvac_mode" -> entity.state
+                                                                            else -> entity.attributes[key]
+                                                                        }
+                                                                        value?.toString()?.let { key to it }
+                                                                    }.toMap(),
                                                                 ) {
                                                                         parameters,
                                                                         confirmed,
