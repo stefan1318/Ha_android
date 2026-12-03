@@ -15,22 +15,21 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import io.homeassistant.companion.android.R
-import io.homeassistant.companion.android.common.R as commonR
-import io.homeassistant.companion.android.common.compose.composable.HAAccentButton
-import io.homeassistant.companion.android.common.compose.composable.HAPlainButton
 import io.homeassistant.companion.android.common.compose.theme.HADimens
 import io.homeassistant.companion.android.common.compose.theme.HATextStyle
 import io.homeassistant.companion.android.common.compose.theme.MaxButtonWidth
+import io.homeassistant.companion.android.stevora.StevoraDesign
 
 private val ICON_SIZE = 120.dp
 
@@ -63,12 +62,15 @@ internal fun WelcomeTemplate(
     content: @Composable ColumnScope.() -> Unit = {},
 ) {
     Scaffold(
-        modifier = modifier.background(Color(0xFF08131F)),
+        modifier = modifier,
+        containerColor = StevoraDesign.background,
+        contentColor = StevoraDesign.foreground,
         topBar = topBar,
         contentWindowInsets = WindowInsets.safeDrawing,
     ) { innerPadding ->
         Column(
             modifier = Modifier
+                .background(StevoraDesign.gradient)
                 .padding(innerPadding)
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
@@ -88,12 +90,12 @@ internal fun WelcomeTemplate(
 
             Text(
                 text = title,
-                style = HATextStyle.Headline.copy(color = Color.White),
+                style = HATextStyle.Headline.copy(color = StevoraDesign.foreground),
                 modifier = Modifier.widthIn(max = WelcomeContentMaxWidth),
             )
             Text(
                 text = details,
-                style = HATextStyle.Body.copy(color = Color(0xFFA6BCCD)),
+                style = HATextStyle.Body.copy(color = StevoraDesign.muted),
                 modifier = Modifier.widthIn(max = WelcomeContentMaxWidth),
             )
 
@@ -123,18 +125,19 @@ private fun BottomButtons(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(HADimens.SPACE4),
     ) {
-        HAAccentButton(
-            text = primaryButtonText,
+        Button(
             onClick = onPrimaryClick,
-            modifier = Modifier.fillMaxWidth(),
-        )
+            modifier = Modifier.widthIn(max = WelcomeContentMaxWidth).fillMaxWidth(),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = StevoraDesign.accent,
+                contentColor = StevoraDesign.background,
+            ),
+        ) { Text(primaryButtonText) }
 
-        HAPlainButton(
-            text = secondaryButtonText,
+        TextButton(
             onClick = onSecondaryClick,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(bottom = HADimens.SPACE6),
-        )
+            modifier = Modifier.padding(bottom = HADimens.SPACE6),
+            colors = ButtonDefaults.textButtonColors(contentColor = StevoraDesign.accent),
+        ) { Text(secondaryButtonText) }
     }
 }
