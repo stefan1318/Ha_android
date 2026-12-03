@@ -58,6 +58,7 @@ internal fun StevoraSystemHome(onBack: () -> Unit) {
                     StevoraHomeProjection.home.value[server.id]?.entityMappings?.values?.flatten()?.toSet()
                 } else null
                 val snapshot = allowed?.let { ids -> socket?.getStates()?.filter { it.entityId in ids } }
+                var recoveredStates: JSONObject? = null
                 val home = server?.let { StevoraHomeProjection.home.value[it.id] }
                 val user = socket?.getCurrentUser()
                 val nextKey = if (snapshot != null && home != null && user != null) {
@@ -79,9 +80,12 @@ internal fun StevoraSystemHome(onBack: () -> Unit) {
                         latestEvent = null
                     } else {
                         if (page.optBoolean("reset_required")) latestEvent = null
+                        recoveredStates = page.optJSONObject("snapshot")
                         val events = page.getJSONArray("events")
                         val event = events.optJSONObject(events.length() - 1)
-                        val name = event?.optString("entity_id")?.let(home.localizedEntityNames::get)
+                        val name = event?.optString("entity_id")
+                            ?.takeIf { id -> recoveredStates?.has(id) ?: (allowed?.contains(id) == true) }
+                            ?.let(home.localizedEntityNames::get)
                         if (name != null) latestEvent = "$name · ${event.optString("at")}"
                         cursor = mapOf("epoch" to token.getString("epoch"), "scope" to token.getString("scope"), "seq" to token.getLong("seq"))
                     }
@@ -89,8 +93,10 @@ internal fun StevoraSystemHome(onBack: () -> Unit) {
                 val pipeline = socket?.resolveStevoraPipeline()
                 aiRouting = pipeline?.name ?: localized("Недостъпно", "Unavailable")
                 connection = if (snapshot != null) "● ONLINE" else "● OFFLINE"
-                total = snapshot?.size
-                unavailable = snapshot?.count { it.state == "unavailable" || it.state == "unknown" }
+                total = recoveredStates?.length() ?: snapshot?.size
+                unavailable = recoveredStates?.let { states ->
+                    states.keys().asSequence().count { states.optString(it) in setOf("unavailable", "unknown") }
+                } ?: snapshot?.count { it.state == "unavailable" || it.state == "unknown" }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
