@@ -16,6 +16,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -388,7 +390,7 @@ class StevoraWallPanelActivity : ComponentActivity() {
                     },
                 )
             } else {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(when (state) {
                         PanelState.CONNECTING -> tr("Свързване със STEVORA OS…", "Connecting to STEVORA OS…")
                         PanelState.PENDING -> tr("Панелът очаква одобрение и стая от администратора.", "The panel needs administrator approval and a room.")
@@ -438,8 +440,8 @@ class StevoraWallPanelActivity : ComponentActivity() {
     @Composable
     private fun PanelMaintenance(tr: (String, String) -> String, allowSettings: Boolean, onReturn: () -> Unit, onMobile: () -> Unit) {
         var settingsFailed by remember { mutableStateOf(false) }
-        val hardware = remember { StevoraPanelHardware.inspect(this) }
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        var hardware by remember { mutableStateOf(StevoraPanelHardware.inspect(this)) }
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(tr("Сервизен режим", "Maintenance"), style = MaterialTheme.typography.headlineSmall)
             Text(tr("Достъпни аудио входове", "Available audio inputs") + " · ${hardware.audioRoutes.inputTypes.size}")
             Text(tr("Достъпни аудио изходи", "Available audio outputs") + " · ${hardware.audioRoutes.outputTypes.size}")
@@ -458,6 +460,18 @@ class StevoraWallPanelActivity : ComponentActivity() {
             Text("AEC / NS · ${hardware.echoControl} / ${hardware.noiseControl}")
             Text(tr("Температурен статус", "Thermal status") + " · ${hardware.thermal ?: "—"}")
             Text(tr("Батерия / зареждане", "Battery / charging") + " · ${hardware.batteryPercent?.let { "$it%" } ?: "—"} / ${hardware.charging ?: "—"}")
+            hardware.oemFeatures.forEach { (feature, access) ->
+                val label = when (access) {
+                    StevoraOemAccess.SDK_REQUIRED -> tr("Изисква SDK на производителя", "Vendor SDK required")
+                    StevoraOemAccess.UNAVAILABLE -> tr("Не е налично", "Unavailable")
+                    StevoraOemAccess.PERMISSION_REQUIRED -> tr("Изисква разрешение", "Permission required")
+                    StevoraOemAccess.ACCESSIBLE -> tr("Достъпът е потвърден", "Access confirmed")
+                }
+                Text("${feature.name} · $label")
+            }
+            OutlinedButton(onClick = { hardware = StevoraPanelHardware.inspect(this@StevoraWallPanelActivity) }) {
+                Text(tr("Обнови диагностиката", "Refresh diagnostics"))
+            }
             if (allowSettings) {
                 OutlinedButton(onClick = { settingsFailed = !kiosk.openMaintenanceSettings() }) {
                     Text(tr("Отвори настройките на Android", "Open Android settings"))

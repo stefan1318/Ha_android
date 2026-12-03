@@ -29,6 +29,25 @@ class StevoraPanelHardwareTest {
     }
 
     @Test
+    fun oemFallbackNeverInfersLedSerialOrPoeFromGenericAndroidHardware() {
+        assertTrue(detectOemFeatures(emptyList()).values.all { it == StevoraOemAccess.SDK_REQUIRED })
+        val broken = StevoraOemAdapter { error("SDK unavailable") }
+        val vendor = StevoraOemAdapter { feature ->
+            when (feature) {
+                StevoraOemFeature.LED -> StevoraOemAccess.ACCESSIBLE
+                StevoraOemFeature.RS485 -> StevoraOemAccess.PERMISSION_REQUIRED
+                StevoraOemFeature.POE -> StevoraOemAccess.UNAVAILABLE
+                StevoraOemFeature.DSP -> StevoraOemAccess.SDK_REQUIRED
+            }
+        }
+        val report = detectOemFeatures(listOf(broken, vendor))
+        assertEquals(StevoraOemAccess.ACCESSIBLE, report[StevoraOemFeature.LED])
+        assertEquals(StevoraOemAccess.PERMISSION_REQUIRED, report[StevoraOemFeature.RS485])
+        assertEquals(StevoraOemAccess.UNAVAILABLE, report[StevoraOemFeature.POE])
+        assertEquals(StevoraOemAccess.SDK_REQUIRED, report[StevoraOemFeature.DSP])
+    }
+
+    @Test
     fun maintenancePinUsesAnExponentialButBoundedDelay() {
         assertEquals(2L, StevoraPanelPin.retryDelaySeconds(1))
         assertEquals(32L, StevoraPanelPin.retryDelaySeconds(5))

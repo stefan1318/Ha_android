@@ -37,6 +37,24 @@ internal fun detectedPeripheralAccess(connected: Int, authorized: Int): StevoraP
     else -> StevoraPeripheralAccess.ACCESSIBLE
 }
 
+internal enum class StevoraOemFeature { LED, RS485, POE, DSP }
+
+internal enum class StevoraOemAccess { SDK_REQUIRED, UNAVAILABLE, PERMISSION_REQUIRED, ACCESSIBLE }
+
+/** A bundled vendor integration must prove access through its SDK before advertising support. */
+internal fun interface StevoraOemAdapter {
+    fun probe(feature: StevoraOemFeature): StevoraOemAccess
+}
+
+internal fun detectOemFeatures(adapters: List<StevoraOemAdapter>): Map<StevoraOemFeature, StevoraOemAccess> =
+    StevoraOemFeature.entries.associateWith { feature ->
+        val reported = adapters.map { adapter ->
+            runCatching { adapter.probe(feature) }.getOrDefault(StevoraOemAccess.SDK_REQUIRED)
+        }
+        // Prefer evidence of actual access over attachment or an unavailable SDK.
+        reported.maxByOrNull { it.ordinal } ?: StevoraOemAccess.SDK_REQUIRED
+    }
+
 internal data class StevoraPanelHardware(
     val microphonePermission: Boolean,
     val audioRoutes: StevoraAudioRoutes,
@@ -55,9 +73,10 @@ internal data class StevoraPanelHardware(
     val thermal: Int?,
     val batteryPercent: Int?,
     val charging: Boolean?,
+    val oemFeatures: Map<StevoraOemFeature, StevoraOemAccess>,
 ) {
     companion object {
-        fun inspect(context: Context): StevoraPanelHardware {
+        fun inspect(context: Context, oemAdapters: List<StevoraOemAdapter> = emptyList()): StevoraPanelHardware {
             val audio = context.getSystemService(AudioManager::class.java)
             val routes = StevoraAudioRoutes(
                 runCatching { audio?.getDevices(AudioManager.GET_DEVICES_INPUTS)?.map { it.type }.orEmpty() }.getOrDefault(emptyList()),
@@ -96,6 +115,7 @@ internal data class StevoraPanelHardware(
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) power?.currentThermalStatus else null,
                 if (scale > 0 && level in 0..scale) level * 100 / scale else null,
                 context.getSystemService(BatteryManager::class.java)?.isCharging,
+                detectOemFeatures(oemAdapters),
             )
         }
     }
