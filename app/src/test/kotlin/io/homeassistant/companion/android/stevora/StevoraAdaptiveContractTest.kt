@@ -100,4 +100,15 @@ class StevoraAdaptiveContractTest {
         assertEquals(mapOf("energy" to "Енергия"), pages.categories)
         assertNull(parseStevoraAdaptiveActions(experience, "fixture-home-b", "bg"))
     }
+
+    @Test
+    fun sharedExperienceFixtureKeepsIssuedCapabilitiesScoped() {
+        val path = System.getenv("STEVORA_EXPERIENCE_FIXTURE")
+        assumeNotNull(path)
+        val snapshot = File(requireNotNull(path)).readText()
+        val decoded = requireNotNull(parseStevoraDeviceCatalog(snapshot, "fixture-home-a", "en"))
+        assertTrue("energy" in decoded.categories)
+        assertEquals(setOf("climate.fixture"), decoded.climateGroups.getValue("climate").single().entityIds)
+        assertNull(parseStevoraDeviceCatalog(snapshot, "fixture-home-b", "en"))
+    }
 }

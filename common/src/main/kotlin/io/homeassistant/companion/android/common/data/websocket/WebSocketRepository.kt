@@ -60,7 +60,7 @@ interface WebSocketRepository {
     /** Listen to state changes in the approved panel's current scope. */
     suspend fun getStevoraPanelStateChanges(installationId: String, panelId: String): Flow<StateChangedEvent>? = null
 
-    suspend fun getStevoraCapabilityCatalogJson(language: String): String? = null
+    suspend fun getStevoraCapabilityCatalogJson(language: String, installationId: String): String? = null
 
     suspend fun getStevoraManifestChanges(): Flow<Unit>? = null
 

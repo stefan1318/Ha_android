@@ -57,6 +57,7 @@ import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import java.util.UUID
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.merge
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.decodeFromJsonElement
@@ -148,19 +149,28 @@ class WebSocketRepositoryImpl internal constructor(
         "panel_id" to panelId,
     )
 
-    override suspend fun getStevoraCapabilityCatalogJson(language: String): String? {
+    override suspend fun getStevoraCapabilityCatalogJson(language: String, installationId: String): String? {
         val response = webSocketCore.sendMessage(
             mapOf(
                 "type" to "stevora/os/v2/experience",
-                "schema_version" to 2,
+                "supported_schema_versions" to listOf(2),
+                "installation_id" to installationId,
                 "language" to if (language == "bg") "bg" else "en",
             ),
         )
         return if (response?.success == true) response.result?.toString() else null
     }
 
-    override suspend fun getStevoraManifestChanges(): Flow<Unit>? =
-        webSocketCore.subscribeTo(WebSocketConstants.STEVORA_MANIFEST_SUBSCRIBE)
+    override suspend fun getStevoraManifestChanges(): Flow<Unit>? {
+        val revisions = listOfNotNull(
+            webSocketCore.subscribeTo<Unit>(WebSocketConstants.STEVORA_MANIFEST_SUBSCRIBE),
+            webSocketCore.subscribeTo<Unit>(
+                WebSocketConstants.STEVORA_EXPERIENCE_SUBSCRIBE,
+                mapOf("supported_schema_versions" to listOf(2)),
+            ),
+        )
+        return if (revisions.isEmpty()) null else revisions.merge()
+    }
 
     override suspend fun getStevoraManifestJson(language: String): String? {
         val response = webSocketCore.sendMessage(mapOf("type" to "stevora/os/v1/manifest", "language" to if (language == "bg") "bg" else "en"))

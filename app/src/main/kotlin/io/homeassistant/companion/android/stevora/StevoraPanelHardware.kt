@@ -9,6 +9,7 @@ import android.hardware.Sensor
 import android.hardware.SensorManager
 import android.hardware.camera2.CameraManager
 import android.hardware.usb.UsbManager
+import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.media.audiofx.AcousticEchoCanceler
 import android.media.audiofx.NoiseSuppressor
@@ -19,10 +20,18 @@ import android.os.Build
 import android.os.PowerManager
 import android.os.storage.StorageManager
 
+internal data class StevoraAudioRoutes(val inputTypes: List<Int>, val outputTypes: List<Int>) {
+    val usbInput: Boolean get() = inputTypes.any(::isUsb)
+    val usbOutput: Boolean get() = outputTypes.any(::isUsb)
+
+    private fun isUsb(type: Int): Boolean = type in setOf(
+        AudioDeviceInfo.TYPE_USB_DEVICE, AudioDeviceInfo.TYPE_USB_ACCESSORY, AudioDeviceInfo.TYPE_USB_HEADSET,
+    )
+}
+
 internal data class StevoraPanelHardware(
     val microphonePermission: Boolean,
-    val inputs: Int,
-    val outputs: Int,
+    val audioRoutes: StevoraAudioRoutes,
     val echoControl: Boolean,
     val noiseControl: Boolean,
     val cameras: Int,
@@ -41,6 +50,10 @@ internal data class StevoraPanelHardware(
     companion object {
         fun inspect(context: Context): StevoraPanelHardware {
             val audio = context.getSystemService(AudioManager::class.java)
+            val routes = StevoraAudioRoutes(
+                runCatching { audio?.getDevices(AudioManager.GET_DEVICES_INPUTS)?.map { it.type }.orEmpty() }.getOrDefault(emptyList()),
+                runCatching { audio?.getDevices(AudioManager.GET_DEVICES_OUTPUTS)?.map { it.type }.orEmpty() }.getOrDefault(emptyList()),
+            )
             val net = context.getSystemService(ConnectivityManager::class.java)
             val capabilities = net?.getNetworkCapabilities(net.activeNetwork)
             val sensors = context.getSystemService(SensorManager::class.java)
@@ -51,8 +64,7 @@ internal data class StevoraPanelHardware(
             val level = battery?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
             return StevoraPanelHardware(
                 context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED,
-                audio?.getDevices(AudioManager.GET_DEVICES_INPUTS)?.size ?: 0,
-                audio?.getDevices(AudioManager.GET_DEVICES_OUTPUTS)?.size ?: 0,
+                routes,
                 AcousticEchoCanceler.isAvailable(),
                 NoiseSuppressor.isAvailable(),
                 runCatching { camera?.cameraIdList?.size ?: 0 }.getOrDefault(0),
@@ -62,8 +74,10 @@ internal data class StevoraPanelHardware(
                 capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true,
                 capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) == true,
                 capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_BLUETOOTH) == true,
-                context.getSystemService(UsbManager::class.java)?.deviceList?.size ?: 0,
-                context.getSystemService(StorageManager::class.java)?.storageVolumes?.count { it.isRemovable } ?: 0,
+                runCatching { context.getSystemService(UsbManager::class.java)?.deviceList?.size ?: 0 }.getOrDefault(0),
+                runCatching {
+                    context.getSystemService(StorageManager::class.java)?.storageVolumes?.count { it.isRemovable } ?: 0
+                }.getOrDefault(0),
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) power?.currentThermalStatus else null,
                 if (scale > 0 && level in 0..scale) level * 100 / scale else null,
                 context.getSystemService(BatteryManager::class.java)?.isCharging,

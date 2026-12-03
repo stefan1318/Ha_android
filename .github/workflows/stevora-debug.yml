@@ -2,6 +2,11 @@ name: STEVORA Android debug build
 
 'on':
   workflow_dispatch:
+    inputs:
+      os_commit:
+        description: Exact STEVORA OS commit for the shared Experience v2 contract
+        type: string
+        required: false
   push:
     branches:
       - feature/stevora-companion
@@ -65,6 +70,20 @@ jobs:
           echo "8570a7cb6b0ad140ed62eee6cc7d769b0f9e23f965600797cda88ed23608cc0c  $fixture" | sha256sum --check
           STEVORA_ADAPTIVE_FIXTURE="$fixture" ./gradlew :app:testMinimalDebugUnitTest \
             --tests '*StevoraAdaptiveContractTest' --stacktrace
+      - name: Test Experience v2 from the selected OS commit
+        if: inputs.os_commit != ''
+        env:
+          STEVORA_OS_COMMIT: ${{ inputs.os_commit }}
+        run: |
+          set -euo pipefail
+          [[ "$STEVORA_OS_COMMIT" =~ ^[0-9a-f]{40}$ ]]
+          fixture="$RUNNER_TEMP/stevora-experience-v2.json"
+          curl --fail --silent --show-error --retry 3 \
+            "https://raw.githubusercontent.com/stefan1318/stevora-home-assistant-apps/$STEVORA_OS_COMMIT/contracts/adaptive/v2/experience.json" \
+            -o "$fixture"
+          STEVORA_EXPERIENCE_FIXTURE="$fixture" ./gradlew :app:testMinimalDebugUnitTest \
+            --tests '*StevoraAdaptiveContractTest.sharedExperienceFixtureKeepsIssuedCapabilitiesScoped' \
+            --tests '*StevoraPanelProximityTest' --stacktrace
       - name: Build debug APK
         run: ./gradlew :app:assembleMinimalDebug --stacktrace
       - name: Verify compiled STEVORA branding resources

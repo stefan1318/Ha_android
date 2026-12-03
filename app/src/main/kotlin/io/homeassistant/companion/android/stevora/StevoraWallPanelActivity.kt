@@ -203,20 +203,20 @@ class StevoraWallPanelActivity : ComponentActivity() {
         DisposableEffect(active, configuration?.proximity) {
             val sensors = getSystemService(SensorManager::class.java)
             val proximity = sensors?.getDefaultSensor(Sensor.TYPE_PROXIMITY)
+            val detector = StevoraPanelProximity(proximity?.maximumRange ?: 0f)
+            var pendingWake: kotlinx.coroutines.Job? = null
             val listener = object : SensorEventListener {
-                var lastNear = 0L
                 override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
                 override fun onSensorChanged(event: SensorEvent) {
-                    val near = event.values.firstOrNull()?.let { it < minOf(5f, proximity?.maximumRange ?: 0f) } == true
-                    if (!near) {
-                        lastNear = 0
-                    } else if (lastNear == 0L) {
-                        lastNear = SystemClock.elapsedRealtime()
-                        scope.launch {
-                            val observed = lastNear
-                            delay(PROXIMITY_DEBOUNCE_MS)
-                            if (observed != 0L && lastNear == observed) onUserInteraction()
+                    when (detector.observe(event.values.firstOrNull())) {
+                        StevoraPanelProximity.Transition.ENTERED -> {
+                            pendingWake = scope.launch {
+                                delay(PROXIMITY_DEBOUNCE_MS)
+                                onUserInteraction()
+                            }
                         }
+                        StevoraPanelProximity.Transition.LEFT -> pendingWake?.cancel()
+                        StevoraPanelProximity.Transition.UNCHANGED -> Unit
                     }
                 }
             }
@@ -224,25 +224,28 @@ class StevoraWallPanelActivity : ComponentActivity() {
                 sensors?.registerListener(listener, proximity, SensorManager.SENSOR_DELAY_NORMAL)
             }
             onDispose {
-                listener.lastNear = 0
+                pendingWake?.cancel()
                 sensors?.unregisterListener(listener)
             }
         }
 
-        suspend fun startVoice(session: StevoraWallPanelSession, wake: Boolean) {
-            if (manager.getServer()?.id != session.serverId || session.pipelineId == null) return
+        suspend fun startVoice(session: StevoraWallPanelSession, wake: Boolean): Boolean {
+            if (manager.getServer()?.id != session.serverId || session.pipelineId == null) return false
             val socket = manager.webSocketRepository(session.serverId)
-            val latest = StevoraWallPanelSession.parse(
-                socket.stevoraPanelSession(session.installationId, session.panelId),
-                session.serverId, session.installationId, session.panelId,
-            )
-            if (latest?.approved == true && latest.voice && latest.pipelineId == session.pipelineId &&
-                manager.getServer()?.id == session.serverId && approvedSession == session && resumed && !muted
-            ) {
-                startActivity(AssistActivity.newInstance(
-                    this, session.serverId, session.pipelineId, wakeWordPhrase = if (wake) "Hey Stevora" else null,
-                ))
+            val latest = withTimeoutOrNull(SESSION_REQUEST_TIMEOUT_MS) {
+                StevoraWallPanelSession.parse(
+                    socket.stevoraPanelSession(session.installationId, session.panelId),
+                    session.serverId, session.installationId, session.panelId,
+                )
             }
+            if (latest?.approved != true || !latest.voice || latest.pipelineId != session.pipelineId ||
+                manager.getServer()?.id != session.serverId || approvedSession != session ||
+                !resumed || muted || maintenance || !microphoneAllowed
+            ) return false
+            startActivity(AssistActivity.newInstance(
+                this, session.serverId, session.pipelineId, wakeWordPhrase = if (wake) "Hey Stevora" else null,
+            ))
+            return true
         }
 
         LaunchedEffect(active, resumed, configuration, muted, microphoneAllowed, maintenance) {
@@ -262,13 +265,16 @@ class StevoraWallPanelActivity : ComponentActivity() {
                     voiceState = VoiceState.PROFILE_REQUIRED
                     return@LaunchedEffect
                 }
-                withContext(Dispatchers.IO) {
-                    StevoraPhraseModel.listen(voiceFolder) {
-                        withContext(Dispatchers.Main) { voiceState = VoiceState.LISTENING }
+                while (isActive) {
+                    withContext(Dispatchers.IO) {
+                        StevoraPhraseModel.listen(voiceFolder) {
+                            withContext(Dispatchers.Main) { voiceState = VoiceState.LISTENING }
+                        }
                     }
+                    voiceState = VoiceState.IDLE
+                    if (startVoice(current, wake = true)) break
+                    delay(SESSION_REFRESH_MS)
                 }
-                voiceState = VoiceState.IDLE
-                startVoice(current, wake = true)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -298,7 +304,7 @@ class StevoraWallPanelActivity : ComponentActivity() {
                     Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(onClick = {
                             if (!microphoneAllowed) microphonePermission.launch(Manifest.permission.RECORD_AUDIO)
-                            muted = !muted
+                            else muted = !muted
                         }) {
                             Text(if (muted) tr("Включи микрофона", "Unmute microphone") else tr("Изключи микрофона", "Mute microphone"))
                         }
@@ -306,7 +312,7 @@ class StevoraWallPanelActivity : ComponentActivity() {
                             OutlinedButton(onClick = {
                                 scope.launch {
                                     try {
-                                        startVoice(configuration, wake = false)
+                                        if (!startVoice(configuration, wake = false)) voiceState = VoiceState.ERROR
                                     } catch (e: CancellationException) {
                                         throw e
                                     } catch (_: Exception) {
@@ -388,8 +394,11 @@ class StevoraWallPanelActivity : ComponentActivity() {
         val hardware = remember { StevoraPanelHardware.inspect(this) }
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(tr("Сервизен режим", "Maintenance"), style = MaterialTheme.typography.headlineSmall)
-            Text(tr("Аудио входове", "Audio inputs") + " · ${hardware.inputs}")
-            Text(tr("Аудио изходи", "Audio outputs") + " · ${hardware.outputs}")
+            Text(tr("Достъпни аудио входове", "Available audio inputs") + " · ${hardware.audioRoutes.inputTypes.size}")
+            Text(tr("Достъпни аудио изходи", "Available audio outputs") + " · ${hardware.audioRoutes.outputTypes.size}")
+            if (hardware.audioRoutes.usbInput) Text(tr("USB аудио вход", "USB audio input detected"))
+            if (hardware.audioRoutes.usbOutput) Text(tr("USB аудио изход", "USB audio output detected"))
+            if (!hardware.microphonePermission) Text(tr("Микрофонът няма разрешение.", "Microphone permission is missing."))
             Text(tr("Датчици за близост и светлина", "Proximity and light sensors") + " · ${hardware.proximity} / ${hardware.ambient}")
             Text(tr("Камери / разрешение", "Cameras / permission") + " · ${hardware.cameras} / ${hardware.cameraPermission}")
             Text("Wi-Fi / Ethernet / Bluetooth · ${hardware.wifi} / ${hardware.ethernet} / ${hardware.bluetooth}")

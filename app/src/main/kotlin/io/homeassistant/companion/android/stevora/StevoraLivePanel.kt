@@ -231,7 +231,7 @@ internal fun StevoraLivePanel(initialRoom: String = "all", wallPanel: StevoraWal
                         }
 
                         val language = if (bgLanguage) "bg" else "en"
-                        val rawCatalog = repo.getStevoraCapabilityCatalogJson(language)
+                        val rawCatalog = repo.getStevoraCapabilityCatalogJson(language, manifest.installationId)
                         adaptiveActions = parseStevoraAdaptiveActions(rawCatalog, manifest.installationId, language)
                         val deviceCatalog = parseStevoraDeviceCatalog(rawCatalog, manifest.installationId, language)
                         temperatureUnit = repo.getConfig()?.unitSystem?.get("temperature")

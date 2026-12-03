@@ -116,7 +116,7 @@ internal fun StevoraHomeOverview(
                         if (!valid) StevoraHomeProjection.clear(server.id)
                         val manifest = if (valid) StevoraHomeProjection.home.value[server.id] else null
                         val presentation = manifest?.let {
-                            parseStevoraDeviceCatalog(repo.getStevoraCapabilityCatalogJson(language), it.installationId, language)
+                            parseStevoraDeviceCatalog(repo.getStevoraCapabilityCatalogJson(language, it.installationId), it.installationId, language)
                         }?.devices
                         val readableIds = presentation?.keys
                             ?: manifest?.entityMappings?.values?.flatten().orEmpty().toSet()
