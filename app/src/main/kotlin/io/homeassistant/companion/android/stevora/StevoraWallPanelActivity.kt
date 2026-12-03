@@ -409,7 +409,12 @@ class StevoraWallPanelActivity : ComponentActivity() {
             Text(tr("Датчици за близост и светлина", "Proximity and light sensors") + " · ${hardware.proximity} / ${hardware.ambient}")
             Text(tr("Камери / разрешение", "Cameras / permission") + " · ${hardware.cameras} / ${hardware.cameraPermission}")
             Text("Wi-Fi / Ethernet / Bluetooth · ${hardware.wifi} / ${hardware.ethernet} / ${hardware.bluetooth}")
-            Text("USB / SD · ${hardware.usbDevices} / ${hardware.removableVolumes}")
+            val usbStatus = when (hardware.usbAccess) {
+                StevoraPeripheralAccess.UNAVAILABLE -> tr("Няма USB устройство", "No USB device detected")
+                StevoraPeripheralAccess.PERMISSION_REQUIRED -> tr("USB достъпът изисква разрешение", "USB access requires permission")
+                StevoraPeripheralAccess.ACCESSIBLE -> tr("Разрешен е достъп до USB устройство", "USB device access granted")
+            }
+            Text("USB / SD · ${hardware.usbDevices} / ${hardware.removableVolumes} · $usbStatus")
             Text("AEC / NS · ${hardware.echoControl} / ${hardware.noiseControl}")
             Text(tr("Температурен статус", "Thermal status") + " · ${hardware.thermal ?: "—"}")
             Text(tr("Батерия / зареждане", "Battery / charging") + " · ${hardware.batteryPercent?.let { "$it%" } ?: "—"} / ${hardware.charging ?: "—"}")

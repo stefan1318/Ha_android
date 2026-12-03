@@ -29,6 +29,14 @@ internal data class StevoraAudioRoutes(val inputTypes: List<Int>, val outputType
     )
 }
 
+internal enum class StevoraPeripheralAccess { UNAVAILABLE, PERMISSION_REQUIRED, ACCESSIBLE }
+
+internal fun detectedPeripheralAccess(connected: Int, authorized: Int): StevoraPeripheralAccess = when {
+    connected <= 0 -> StevoraPeripheralAccess.UNAVAILABLE
+    authorized <= 0 -> StevoraPeripheralAccess.PERMISSION_REQUIRED
+    else -> StevoraPeripheralAccess.ACCESSIBLE
+}
+
 internal data class StevoraPanelHardware(
     val microphonePermission: Boolean,
     val audioRoutes: StevoraAudioRoutes,
@@ -42,6 +50,7 @@ internal data class StevoraPanelHardware(
     val ethernet: Boolean,
     val bluetooth: Boolean,
     val usbDevices: Int,
+    val usbAccess: StevoraPeripheralAccess,
     val removableVolumes: Int,
     val thermal: Int?,
     val batteryPercent: Int?,
@@ -54,6 +63,11 @@ internal data class StevoraPanelHardware(
                 runCatching { audio?.getDevices(AudioManager.GET_DEVICES_INPUTS)?.map { it.type }.orEmpty() }.getOrDefault(emptyList()),
                 runCatching { audio?.getDevices(AudioManager.GET_DEVICES_OUTPUTS)?.map { it.type }.orEmpty() }.getOrDefault(emptyList()),
             )
+            val usb = context.getSystemService(UsbManager::class.java)
+            val attached = runCatching { usb?.deviceList?.values.orEmpty() }.getOrDefault(emptyList())
+            val usbAccess = detectedPeripheralAccess(attached.size, attached.count { device ->
+                runCatching { usb?.hasPermission(device) == true }.getOrDefault(false)
+            })
             val net = context.getSystemService(ConnectivityManager::class.java)
             val capabilities = net?.getNetworkCapabilities(net.activeNetwork)
             val sensors = context.getSystemService(SensorManager::class.java)
@@ -74,7 +88,8 @@ internal data class StevoraPanelHardware(
                 capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true,
                 capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) == true,
                 capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_BLUETOOTH) == true,
-                runCatching { context.getSystemService(UsbManager::class.java)?.deviceList?.size ?: 0 }.getOrDefault(0),
+                attached.size,
+                usbAccess,
                 runCatching {
                     context.getSystemService(StorageManager::class.java)?.storageVolumes?.count { it.isRemovable } ?: 0
                 }.getOrDefault(0),
