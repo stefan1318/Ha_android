@@ -173,7 +173,13 @@ class WebSocketRepositoryImpl internal constructor(
     }
 
     override suspend fun getStevoraManifestJson(language: String): String? {
-        val response = webSocketCore.sendMessage(mapOf("type" to "stevora/os/v1/manifest", "language" to if (language == "bg") "bg" else "en"))
+        val response = webSocketCore.sendMessage(
+            mapOf(
+                "type" to "stevora/os/v2/manifest",
+                "supported_schema_versions" to listOf(2),
+                "language" to if (language == "bg") "bg" else "en",
+            ),
+        )
         if (response?.success != true) return null
         return response.result?.toString()
     }

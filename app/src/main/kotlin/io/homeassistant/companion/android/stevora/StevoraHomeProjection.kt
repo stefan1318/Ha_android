@@ -26,7 +26,7 @@ object StevoraHomeProjection {
     fun apply(serverId: Int, json: String): Boolean {
         return try {
             val obj = JSONObject(json)
-            if (obj.optString("schema_version") != "1.0") return false
+            if (obj.optString("schema_version") !in setOf("1.0", "2.0")) return false
             val installationId = obj.optString("installation_id")
             if (installationId.isBlank()) return false
             // Server crc32 is unsigned (up to 4,294,967,295); Int would overflow.
