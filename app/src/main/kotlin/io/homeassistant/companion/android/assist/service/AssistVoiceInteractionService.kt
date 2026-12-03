@@ -28,6 +28,10 @@ import io.homeassistant.companion.android.assist.wakeword.WakeWordListenerFactor
 import io.homeassistant.companion.android.common.R as commonR
 import io.homeassistant.companion.android.common.data.servers.ServerManager
 import io.homeassistant.companion.android.stevora.StevoraConfiguration
+import io.homeassistant.companion.android.stevora.StevoraPanelMicrophone
+import io.homeassistant.companion.android.stevora.StevoraPanelVoiceBinding
+import io.homeassistant.companion.android.stevora.StevoraWallPanelActivity
+import io.homeassistant.companion.android.stevora.StevoraWallPanelSession
 import io.homeassistant.companion.android.stevora.StevoraPhraseModel
 import io.homeassistant.companion.android.stevora.StevoraVoicePreferences
 import io.homeassistant.companion.android.stevora.resolveStevoraPipeline
@@ -42,6 +46,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -77,6 +82,7 @@ class AssistVoiceInteractionService : VoiceInteractionService() {
 
     private val stevoraVoice by lazy { StevoraVoicePreferences(this) }
     private var stevoraListening: Job? = null
+    private var panelRefresh: Job? = null
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val wakeWordListener: WakeWordListener by lazy {
@@ -117,11 +123,14 @@ class AssistVoiceInteractionService : VoiceInteractionService() {
                 addAction(ACTION_START_LISTENING)
                 addAction(ACTION_STOP_LISTENING)
                 addAction(ACTION_RESUME_LISTENING)
+                addAction(ACTION_REFRESH_PANEL)
             },
             ContextCompat.RECEIVER_NOT_EXPORTED,
         )
         serviceScope.launch {
-            if (stevoraVoice.backgroundServerId != null || assistConfigManager.isWakeWordEnabled()) {
+            if (StevoraWallPanelActivity.enabled(this@AssistVoiceInteractionService) ||
+                stevoraVoice.backgroundServerId != null || assistConfigManager.isWakeWordEnabled()
+            ) {
                 Timber.d("Wake word detection is enabled, starting listener")
                 startListening()
             } else {
@@ -166,6 +175,8 @@ class AssistVoiceInteractionService : VoiceInteractionService() {
     }
 
     override fun onLaunchVoiceAssistFromKeyguard() {
+        // In panel mode the authenticated panel pipeline is the only voice entry point.
+        if (StevoraWallPanelActivity.enabled(this)) return
         Timber.d("Launching Assist from keyguard")
         launchAssist()
     }
@@ -175,6 +186,7 @@ class AssistVoiceInteractionService : VoiceInteractionService() {
             ACTION_START_LISTENING -> startListening()
             ACTION_STOP_LISTENING -> stopListening()
             ACTION_RESUME_LISTENING -> resumeListening()
+            ACTION_REFRESH_PANEL -> refreshPanelListening()
         }
     }
 
@@ -190,6 +202,10 @@ class AssistVoiceInteractionService : VoiceInteractionService() {
      */
     @SuppressLint("MissingPermission")
     private fun startListening() {
+        if (StevoraWallPanelActivity.enabled(this)) {
+            refreshPanelListening()
+            return
+        }
         if (!hasRecordAudioPermission()) {
             Timber.w("RECORD_AUDIO permission not granted, cannot start listening")
             return
@@ -207,6 +223,91 @@ class AssistVoiceInteractionService : VoiceInteractionService() {
                 val model = loadWakeWordModel()
                 wakeWordListener.start(this, model)
             }
+        }
+    }
+
+    private fun refreshPanelListening() {
+        if (!isServiceReady || isTornDown) return
+        panelRefresh?.cancel()
+        panelRefresh = serviceScope.launch {
+            stevoraListening?.cancelAndJoin()
+            wakeWordListener.stop()
+            val binding = stevoraVoice.backgroundPanel ?: return@launch
+            if (StevoraWallPanelActivity.enabled(this@AssistVoiceInteractionService)) {
+                stevoraListening = serviceScope.launch { listenForPanel(binding) }
+            }
+        }
+    }
+
+    private suspend fun listenForPanel(binding: StevoraPanelVoiceBinding) {
+        val service = this
+        val samples = File(filesDir, "stevora/voice-samples")
+        if (!withContext(Dispatchers.IO) { StevoraPhraseModel.ready(samples) }) return
+        fun eligible() = isServiceReady && !isTornDown && isActiveService(service) &&
+            StevoraWallPanelActivity.enabled(service) && stevoraVoice.backgroundPanel == binding &&
+            hasRecordAudioPermission() && NotificationManagerCompat.from(service).areNotificationsEnabled()
+
+        suspend fun confirmedPipeline(): String? {
+            if (!eligible() || serverManager.getServer()?.id != binding.serverId) return null
+            return try {
+                withTimeoutOrNull(3_000L) {
+                    val socket = serverManager.webSocketRepository(binding.serverId)
+                    val session = StevoraWallPanelSession.parse(
+                        socket.stevoraPanelSession(binding.installationId, binding.panelId),
+                        binding.serverId, binding.installationId, binding.panelId,
+                    )
+                    binding.pipeline(session)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+        }
+
+        while (eligible()) {
+            val pipeline = confirmedPipeline()
+            if (pipeline == null) {
+                delay(3_000L)
+                continue
+            }
+            val detected = try {
+                StevoraPanelMicrophone.capture {
+                    if (confirmedPipeline() != pipeline || !eligible()) return@capture false
+                    startForegroundWithNotification(StevoraConfiguration.WAKE_PHRASE)
+                    try {
+                        StevoraPanelMicrophone.listenWhileAuthorized(
+                            locallyAllowed = ::eligible,
+                            remoteAllowed = { confirmedPipeline() == pipeline },
+                            listen = { withContext(Dispatchers.IO) { StevoraPhraseModel.listen(samples) } },
+                        )
+                    } finally {
+                        stopForegroundCompat()
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.w(e, "Panel microphone unavailable")
+                false
+            }
+            if (detected && confirmedPipeline() == pipeline) {
+                val claimed = try {
+                    withTimeoutOrNull(3_000L) {
+                        serverManager.webSocketRepository(binding.serverId)
+                            .claimStevoraPanelVoice(binding.installationId, binding.panelId, pipeline)
+                    } == true
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    false
+                }
+                if (claimed && eligible() && serverManager.getServer()?.id == binding.serverId) {
+                    launchAssist(StevoraConfiguration.WAKE_PHRASE, binding.serverId, pipeline)
+                    return
+                }
+            }
+            delay(2_000L)
         }
     }
 
@@ -252,7 +353,9 @@ class AssistVoiceInteractionService : VoiceInteractionService() {
                 retryDelay = 2_000L
                 try {
                     startForegroundWithNotification(StevoraConfiguration.WAKE_PHRASE)
-                    withContext(Dispatchers.IO) { StevoraPhraseModel.listen(samples) }
+                    StevoraPanelMicrophone.capture {
+                        withContext(Dispatchers.IO) { StevoraPhraseModel.listen(samples) }
+                    }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -302,7 +405,12 @@ class AssistVoiceInteractionService : VoiceInteractionService() {
      * Stop listening for wake word.
      */
     private fun stopListening() {
-        if (stevoraVoice.backgroundServerId != null) stevoraVoice.backgroundServerId = null
+        if (StevoraWallPanelActivity.enabled(this)) {
+            stevoraVoice.backgroundPanel = null
+            panelRefresh?.cancel()
+        } else if (stevoraVoice.backgroundServerId != null) {
+            stevoraVoice.backgroundServerId = null
+        }
         stevoraListening?.cancel()
         serviceScope.launch {
             wakeWordListener.stop()
@@ -314,7 +422,9 @@ class AssistVoiceInteractionService : VoiceInteractionService() {
      */
     private fun resumeListening() {
         serviceScope.launch {
-            if (stevoraVoice.backgroundServerId != null || assistConfigManager.isWakeWordEnabled()) {
+            if (StevoraWallPanelActivity.enabled(this@AssistVoiceInteractionService) ||
+                stevoraVoice.backgroundServerId != null || assistConfigManager.isWakeWordEnabled()
+            ) {
                 startListening()
             }
         }
@@ -429,6 +539,8 @@ class AssistVoiceInteractionService : VoiceInteractionService() {
         internal const val EXTRA_STEVORA_SERVER = "stevora_server"
         internal const val EXTRA_STEVORA_PIPELINE = "stevora_pipeline"
 
+        private const val ACTION_REFRESH_PANEL = "io.homeassistant.companion.android.REFRESH_PANEL_VOICE"
+
         private const val ACTION_WAKE_WORD_DETECTED = "io.homeassistant.companion.android.WAKE_WORD_DETECTED"
 
         /**
@@ -467,6 +579,10 @@ class AssistVoiceInteractionService : VoiceInteractionService() {
         /**
          * Resume wake word listening if it is still enabled in settings.
          */
+        internal fun refreshPanelListening(context: Context) {
+            broadcastAction(context, ACTION_REFRESH_PANEL)
+        }
+
         fun resumeListening(context: Context) {
             broadcastAction(context, ACTION_RESUME_LISTENING)
         }

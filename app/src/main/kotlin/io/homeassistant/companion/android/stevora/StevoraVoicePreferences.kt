@@ -31,6 +31,20 @@ internal class StevoraVoicePreferences(context: Context) {
         get() = prefs.getInt("background_server_id", -1).takeIf { it >= 0 }
         set(value) = prefs.edit().putInt("background_server_id", value ?: -1).apply()
 
+    var backgroundPanel: StevoraPanelVoiceBinding?
+        get() {
+            val server = prefs.getInt("panel_server", -1)
+            val installation = prefs.getString("panel_installation", null)
+            val panel = prefs.getString("panel_id", null)
+            if (server < 0 || installation.isNullOrBlank() || panel.isNullOrBlank()) return null
+            return StevoraPanelVoiceBinding(server, installation, panel)
+        }
+        set(value) {
+            prefs.edit().putInt("panel_server", value?.serverId ?: -1)
+                .putString("panel_installation", value?.installationId)
+                .putString("panel_id", value?.panelId).apply()
+        }
+
     var sensitivity: Float
         get() = prefs.getFloat(KEY_SENSITIVITY, DEFAULT_SENSITIVITY).coerceIn(0.0f, 1.0f)
         set(value) {

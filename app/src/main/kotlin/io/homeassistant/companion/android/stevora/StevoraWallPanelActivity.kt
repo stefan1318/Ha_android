@@ -48,6 +48,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import dagger.hilt.android.EntryPointAccessors
+import io.homeassistant.companion.android.assist.service.AssistVoiceInteractionService
 import io.homeassistant.companion.android.assist.AssistActivity
 import java.io.File
 import java.util.UUID
@@ -128,7 +129,13 @@ class StevoraWallPanelActivity : ComponentActivity() {
         var locked by remember { mutableStateOf(false) }
         var pinDialog by remember { mutableStateOf(false) }
         var maintenance by remember { mutableStateOf(false) }
-        var muted by remember { mutableStateOf(true) }
+        val voicePreferences = remember { StevoraVoicePreferences(applicationContext) }
+        var muted by remember { mutableStateOf(voicePreferences.backgroundPanel?.panelId != panelId) }
+        fun mute() {
+            muted = true
+            voicePreferences.backgroundPanel = null
+            AssistVoiceInteractionService.refreshPanelListening(applicationContext)
+        }
         var voiceState by remember { mutableStateOf(VoiceState.IDLE) }
         val configuration = approvedSession
         val bg = configuration?.language?.let { it == "bg" } ?: (LocalConfiguration.current.locales[0].language == "bg")
@@ -136,6 +143,10 @@ class StevoraWallPanelActivity : ComponentActivity() {
 
         LifecycleResumeEffect(Unit) {
             resumed = true
+            if (AssistVoiceInteractionService.isActiveService(applicationContext)) {
+                muted = voicePreferences.backgroundPanel?.panelId != panelId
+                AssistVoiceInteractionService.refreshPanelListening(applicationContext)
+            }
             microphoneAllowed = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
             onPauseOrDispose { resumed = false }
         }
@@ -261,8 +272,11 @@ class StevoraWallPanelActivity : ComponentActivity() {
                 voiceState = VoiceState.IDLE
                 return@LaunchedEffect
             }
-            val preferences = StevoraVoicePreferences(applicationContext)
-            if (preferences.backgroundServerId != null || services.assistConfigManager().isWakeWordEnabled()) {
+            if (AssistVoiceInteractionService.isActiveService(applicationContext)) {
+                voiceState = VoiceState.SYSTEM_ASSISTANT
+                return@LaunchedEffect
+            }
+            if (voicePreferences.backgroundServerId != null || services.assistConfigManager().isWakeWordEnabled()) {
                 voiceState = VoiceState.CONFLICT
                 return@LaunchedEffect
             }
@@ -273,13 +287,24 @@ class StevoraWallPanelActivity : ComponentActivity() {
                     return@LaunchedEffect
                 }
                 while (isActive) {
-                    withContext(Dispatchers.IO) {
-                        StevoraPhraseModel.listen(voiceFolder) {
-                            withContext(Dispatchers.Main) { voiceState = VoiceState.LISTENING }
-                        }
+                    val detected = StevoraPanelMicrophone.capture {
+                        StevoraPanelMicrophone.listenWhileAuthorized(
+                            locallyAllowed = {
+                                resumed && !muted && !maintenance && microphoneAllowed && approvedSession == current &&
+                                    !AssistVoiceInteractionService.isActiveService(applicationContext)
+                            },
+                            remoteAllowed = { true }, // The activity independently refreshes its approved session.
+                            listen = {
+                                withContext(Dispatchers.IO) {
+                                    StevoraPhraseModel.listen(voiceFolder) {
+                                        withContext(Dispatchers.Main) { voiceState = VoiceState.LISTENING }
+                                    }
+                                }
+                            },
+                        )
                     }
                     voiceState = VoiceState.IDLE
-                    if (startVoice(current, wake = true)) break
+                    if (!detected || startVoice(current, wake = true)) break
                     delay(SESSION_REFRESH_MS)
                 }
             } catch (e: CancellationException) {
@@ -311,7 +336,14 @@ class StevoraWallPanelActivity : ComponentActivity() {
                     Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(onClick = {
                             if (!microphoneAllowed) microphonePermission.launch(Manifest.permission.RECORD_AUDIO)
-                            else muted = !muted
+                            else if (!muted) mute()
+                            else {
+                                muted = false
+                                voicePreferences.backgroundPanel = StevoraPanelVoiceBinding(
+                                    configuration.serverId, configuration.installationId, configuration.panelId,
+                                )
+                                AssistVoiceInteractionService.refreshPanelListening(applicationContext)
+                            }
                         }) {
                             Text(if (muted) tr("Включи микрофона", "Unmute microphone") else tr("Изключи микрофона", "Mute microphone"))
                         }
@@ -332,6 +364,10 @@ class StevoraWallPanelActivity : ComponentActivity() {
                     val message = when (voiceState) {
                         VoiceState.IDLE -> if (muted) tr("Микрофонът е изключен.", "Microphone muted.") else ""
                         VoiceState.LISTENING -> tr("Слуша локално за „Hey Stevora“", "Listening locally for “Hey Stevora”")
+                        VoiceState.SYSTEM_ASSISTANT -> tr(
+                            "Системният асистент управлява фоновото слушане.",
+                            "The system assistant manages background listening.",
+                        )
                         VoiceState.CONFLICT -> tr("Микрофонът се управлява от друг режим.", "Another mode manages the microphone.")
                         VoiceState.PROFILE_REQUIRED -> tr("Нужен е обучен профил „Hey Stevora“.", "A trained Hey Stevora profile is required.")
                         VoiceState.ERROR -> tr("Гласовият режим е недостъпен.", "Voice mode is unavailable.")
@@ -345,6 +381,7 @@ class StevoraWallPanelActivity : ComponentActivity() {
                     allowSettings = configuration?.kiosk == true && locked,
                     onReturn = { maintenance = false },
                     onMobile = {
+                        mute()
                         store.edit().putBoolean("enabled", false).apply()
                         kiosk.leave()
                         finish()
@@ -385,7 +422,10 @@ class StevoraWallPanelActivity : ComponentActivity() {
                 onSubmit = { value ->
                     val result = if (pinConfigured) pin.verify(value) else pin.provision(value)
                     if (result) {
-                        if (pinConfigured) maintenance = true
+                        if (pinConfigured) {
+                            mute()
+                            maintenance = true
+                        }
                         pinConfigured = true
                         pinDialog = false
                     }
@@ -430,7 +470,7 @@ class StevoraWallPanelActivity : ComponentActivity() {
     }
 
     private enum class PanelState { CONNECTING, PENDING, APPROVED, REVOKED, OFFLINE }
-    private enum class VoiceState { IDLE, LISTENING, CONFLICT, PROFILE_REQUIRED, ERROR }
+    private enum class VoiceState { IDLE, LISTENING, SYSTEM_ASSISTANT, CONFLICT, PROFILE_REQUIRED, ERROR }
 
     companion object {
         private const val SESSION_REQUEST_TIMEOUT_MS = 5_000L
