@@ -80,6 +80,7 @@ internal fun StevoraSettingsHome(
     onServerSettings: () -> Unit,
     onVoiceSettings: () -> Unit,
     onSystemSettings: () -> Unit,
+    onWallPanel: () -> Unit,
     onBack: () -> Unit,
 ) {
     val context = LocalContext.current.applicationContext
@@ -227,6 +228,12 @@ internal fun StevoraSettingsHome(
             SettingsEntry(tr("Устройство и поверителност", "Device & privacy"), tr("Локация, микрофон и известия", "Location, microphone and notifications"), "◎") { page = StevoraSettingsPage.Privacy }
             if (accountVerified) {
                 SettingsEntry(stringResource(R.string.stevora_account), stringResource(R.string.stevora_account_hint), "◐") { page = StevoraSettingsPage.Account }
+                if (!admin) SettingsEntry(
+                    tr("Стенен панел", "Wall Panel"),
+                    tr("Регистрация с отделен Panels акаунт", "Enrollment with a dedicated Panels account"),
+                    "▦",
+                    onWallPanel,
+                )
                 SettingsEntry("Hey Stevora", tr("Асистент и гласови образци", "Assistant and voice samples"), "✦") { page = StevoraSettingsPage.Voice }
                 SettingsEntry(stringResource(R.string.stevora_tools), stringResource(R.string.stevora_tools_hint), "◉") { page = StevoraSettingsPage.Tools }
                 if (admin) SettingsEntry(stringResource(R.string.stevora_manage), stringResource(R.string.stevora_manage_hint), "⌂") { page = StevoraSettingsPage.Management }

@@ -17,6 +17,25 @@ import org.robolectric.annotation.Config
 @Config(application = Application::class)
 class StevoraAdaptiveContractTest {
     @Test
+    fun advancedBacklightsRequireAnAssociatedPrimaryInTheSameArea() {
+        val primary = StevoraDevicePresentation("lighting", null, null, "device:1", "room-a", false)
+        val child = primary.copy(advancedBacklight = true)
+        val devices = StevoraDeviceCatalog(
+            mapOf(
+                "light.primary" to primary,
+                "light.missing_device" to primary.copy(deviceId = null, advancedBacklight = true),
+                "light.wrong_room" to child.copy(areaId = "room-b"),
+                "light.backlight" to child,
+            ),
+            emptyMap(),
+            emptyMap(),
+        )
+        assertEquals(listOf("light.backlight"), devices.advancedBacklightsFor("light.primary", "room-a"))
+        assertTrue(devices.advancedBacklightsFor("light.primary", "room-b").isEmpty())
+        assertTrue(devices.advancedBacklightsFor("light.backlight", "room-a").isEmpty())
+    }
+
+    @Test
     fun coolingRangePreservesHalfStepsAndTemperatureScale() {
         val attributes = mapOf(
             "temperature" to 30.5, "min_temp" to 16, "max_temp" to 88,

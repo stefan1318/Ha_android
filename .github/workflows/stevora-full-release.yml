@@ -1,4 +1,4 @@
-name: STEVORA Companion 2.1 Full Release
+name: STEVORA Companion 2.3 Full Release
 # Trigger full signed build after STEVORA logo resource retention fix
 
 'on':
@@ -142,13 +142,13 @@ jobs:
           "$BUILD_TOOLS/apksigner" verify --print-certs "$APK"
           BADGING=$("$BUILD_TOOLS/aapt" dump badging "$APK")
           echo "$BADGING" | grep -F "package: name='com.stevora.companion'"
-          echo "$BADGING" | grep -F "versionName='2.1.0-full'"
+          echo "$BADGING" | grep -F "versionName='2.3.0-full'"
           python3 scripts/verify_stevora_apk.py
           sha256sum "$APK"
-      - name: Upload STEVORA Companion 2.1 Full signed APK
+      - name: Upload STEVORA Companion 2.3 Full signed APK
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: stevora-companion-2.1-full-signed-apk-smoke
+          name: stevora-companion-2.3-full-signed-apk-smoke
           path: app/build/outputs/apk/full/release/*.apk
           if-no-files-found: error
           retention-days: 30
@@ -195,7 +195,7 @@ jobs:
           fi
           firebase appdistribution:distribute "${apks[0]}" \
             --app "$STEVORA_FIREBASE_APP_ID" \
-            --release-notes "STEVORA Android 2.1.0-full | commit $GITHUB_SHA" \
+            --release-notes "STEVORA Android 2.3.0-full | commit $GITHUB_SHA" \
             "${options[@]}"
 
       - name: Remove temporary signing and Firebase credentials

@@ -48,7 +48,17 @@ interface WebSocketRepository {
         actionId: String,
         parameters: Map<String, Any>,
         confirmed: Boolean,
+        panelId: String? = null,
     ): Boolean = false
+
+    /** Enroll or refresh a wall panel on the authenticated server. */
+    suspend fun stevoraPanelSession(installationId: String, panelId: String, name: String? = null): String? = null
+
+    /** Read the authorized state projection for an approved panel. */
+    suspend fun getStevoraPanelStates(installationId: String, panelId: String): List<EntityResponse>? = null
+
+    /** Listen to state changes in the approved panel's current scope. */
+    suspend fun getStevoraPanelStateChanges(installationId: String, panelId: String): Flow<StateChangedEvent>? = null
 
     suspend fun getStevoraCapabilityCatalogJson(language: String): String? = null
 
@@ -60,6 +70,9 @@ interface WebSocketRepository {
     suspend fun getStevoraProfile(): JsonObject?
     suspend fun saveStevoraLanguage(language: String): Boolean
     suspend fun getStevoraClimateHistory(startTime: String, endTime: String, entityIds: List<String>): JsonObject?
+
+    /** Read one STEVORA meter's recorded states, including the unit stored with each sample. */
+    suspend fun getStevoraEnergyHistory(startTime: String, endTime: String, entityId: String): JsonObject? = null
     suspend fun getStevoraAutomationConfig(entityId: String): JsonObject?
     suspend fun validateStevoraAutomation(config: JsonObject): JsonObject?
     suspend fun getStates(): List<EntityResponse>?

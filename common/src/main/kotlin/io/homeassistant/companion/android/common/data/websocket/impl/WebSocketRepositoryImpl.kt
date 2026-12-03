@@ -102,6 +102,7 @@ class WebSocketRepositoryImpl internal constructor(
         actionId: String,
         parameters: Map<String, Any>,
         confirmed: Boolean,
+        panelId: String?,
     ): Boolean {
         val requestId = UUID.randomUUID().toString().replace("-", "")
         val response = webSocketCore.sendMessage(
@@ -114,7 +115,7 @@ class WebSocketRepositoryImpl internal constructor(
                 "action_id" to actionId,
                 "parameters" to parameters,
                 "confirmed" to confirmed,
-            ),
+            ) + if (panelId == null) emptyMap() else mapOf("panel_id" to panelId),
         )
         if (response?.success != true) return false
         val receipt = response.result as? JsonObject ?: return false
@@ -122,6 +123,30 @@ class WebSocketRepositoryImpl internal constructor(
             receipt["request_id"] == JsonPrimitive(requestId) &&
             receipt["status"] == JsonPrimitive("accepted")
     }
+
+    override suspend fun stevoraPanelSession(installationId: String, panelId: String, name: String?): String? {
+        val fields = mutableMapOf<String, Any>(
+            "type" to if (name == null) "stevora/os/v2/panel/session" else "stevora/os/v2/panel/enroll",
+            "schema_version" to 2,
+            "installation_id" to installationId,
+            "panel_id" to panelId,
+        )
+        if (name != null) fields["name"] = name
+        val response = webSocketCore.sendMessage(fields)
+        return if (response?.success == true) response.result?.toString() else null
+    }
+
+    override suspend fun getStevoraPanelStates(installationId: String, panelId: String): List<EntityResponse>? =
+        mapResponse(webSocketCore.sendMessage(panelStateScope(installationId, panelId) + ("type" to "stevora/os/v2/panel/states")))
+
+    override suspend fun getStevoraPanelStateChanges(installationId: String, panelId: String): Flow<StateChangedEvent>? =
+        webSocketCore.subscribeTo("stevora/os/v2/panel/states/subscribe", panelStateScope(installationId, panelId))
+
+    private fun panelStateScope(installationId: String, panelId: String) = mapOf(
+        "schema_version" to 2,
+        "installation_id" to installationId,
+        "panel_id" to panelId,
+    )
 
     override suspend fun getStevoraCapabilityCatalogJson(language: String): String? {
         val response = webSocketCore.sendMessage(
@@ -248,14 +273,28 @@ class WebSocketRepositoryImpl internal constructor(
         ) {
             return null
         }
+        return stevoraHistory(startTime, endTime, entityIds, includeAttributes = false)
+    }
+
+    override suspend fun getStevoraEnergyHistory(startTime: String, endTime: String, entityId: String): JsonObject? {
+        return stevoraHistory(startTime, endTime, listOf(entityId), includeAttributes = true)
+    }
+
+    private suspend fun stevoraHistory(
+        startTime: String,
+        endTime: String,
+        entityIds: List<String>,
+        includeAttributes: Boolean,
+    ): JsonObject? {
         val response = webSocketCore.sendMessage(
             mapOf(
                 "type" to "history/history_during_period",
                 "start_time" to startTime,
                 "end_time" to endTime,
                 "entity_ids" to entityIds,
-                "minimal_response" to true,
-                "no_attributes" to true,
+                "include_start_time_state" to !includeAttributes,
+                "minimal_response" to !includeAttributes,
+                "no_attributes" to !includeAttributes,
             ),
         )
         return response?.takeIf { it.success == true }?.result as? JsonObject

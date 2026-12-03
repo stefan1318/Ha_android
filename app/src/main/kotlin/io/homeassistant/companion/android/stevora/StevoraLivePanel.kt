@@ -118,7 +118,7 @@ internal interface StevoraServerEntryPoint {
  * The dashboard and Home Assistant entities are never modified by this screen.
  */
 @Composable
-internal fun StevoraLivePanel(initialRoom: String = "all") {
+internal fun StevoraLivePanel(initialRoom: String = "all", wallPanel: StevoraWallPanelSession? = null) {
     val context = LocalContext.current.applicationContext
     val bgLanguage = LocalConfiguration.current.locales[0].language == "bg"
     val manager = remember(context) {
@@ -133,6 +133,8 @@ internal fun StevoraLivePanel(initialRoom: String = "all") {
     var roomNames by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var panelControls by remember { mutableStateOf<List<StevoraControl>>(emptyList()) }
     var activeControlIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var advancedBacklights by remember { mutableStateOf<Map<String, List<String>>>(emptyMap()) }
+    var backlightNames by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var adaptiveActions by remember { mutableStateOf<Map<String, List<StevoraAdaptiveAction>>?>(null) }
     var temperatureUnit by remember { mutableStateOf<String?>(null) }
     var deviceCategories by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
@@ -158,13 +160,15 @@ internal fun StevoraLivePanel(initialRoom: String = "all") {
             manifestGeneration++
         }
     }
-    LaunchedEffect(manager, bgLanguage, manifestGeneration) {
+    LaunchedEffect(manager, bgLanguage, manifestGeneration, wallPanel) {
         while (isActive) {
             liveConnected = false
             adaptiveActions = null
+            advancedBacklights = emptyMap()
+            backlightNames = emptyMap()
             try {
                 val server = manager.getServer()
-                if (server == null) {
+                if (server == null || (wallPanel != null && server.id != wallPanel.serverId)) {
                     favoriteScope = null
                     favorites = emptySet()
                     activeServerId = null
@@ -197,7 +201,8 @@ internal fun StevoraLivePanel(initialRoom: String = "all") {
                         activeServerId = server.id
                     }
                     val repo = manager.webSocketRepository(server.id)
-                    val changes = repo.getStateChanges()
+                    val changes = if (wallPanel == null) repo.getStateChanges()
+                    else repo.getStevoraPanelStateChanges(wallPanel.installationId, wallPanel.panelId)
                     if (changes == null) {
                         status = localized(bgLanguage, "Няма връзка — нов опит…", "Hub unavailable — retrying")
                     } else {
@@ -207,7 +212,7 @@ internal fun StevoraLivePanel(initialRoom: String = "all") {
                         if (!manifestOk) StevoraHomeProjection.clear(server.id)
                         val manifest = if (manifestOk) StevoraHomeProjection.home.value[server.id] else null
 
-                        if (manifest == null) {
+                        if (manifest == null || (wallPanel != null && manifest.installationId != wallPanel.installationId)) {
                             entities = emptyList()
                             roomOrder = emptyList()
                             roomNames = emptyMap()
@@ -236,18 +241,19 @@ internal fun StevoraLivePanel(initialRoom: String = "all") {
 
                         // The entity registry marks HA-hidden and config/diagnostic helpers.
                         // A missing registry must never make actions available.
-                        val registry = repo.getEntityRegistry().orEmpty()
+                        val registry = if (wallPanel == null) repo.getEntityRegistry().orEmpty() else emptyList()
                         val excludedIds = registry.filter {
                             it.hiddenBy != null || it.entityCategory != null
                         }.map { it.entityId }.toSet()
-                        val snapshot = repo.getStates()
+                        val snapshot = if (wallPanel == null) repo.getStates()
+                        else repo.getStevoraPanelStates(wallPanel.installationId, wallPanel.panelId)
                         if (snapshot == null) {
                             status = localized(bgLanguage, "Няма връзка — нов опит…", "Hub unavailable — retrying")
                         } else {
                             favoriteScope =
                                 repo.getCurrentUser()?.let { "${server.id}/${manifest.installationId}/${it.id}" }
                             favorites = favoriteScope?.let { prefs.getStringSet(it, emptySet())?.toSet() }.orEmpty()
-                            val sourceRooms = manifest.rooms
+                            val sourceRooms = manifest.rooms.filter { wallPanel == null || it.id in wallPanel.allowedRoomIds }
                             val mappedEntities = manifest.entityMappings
                             val byId = snapshot.associateBy { it.entityId }
                             val display = sourceRooms.flatMap { room ->
@@ -255,7 +261,9 @@ internal fun StevoraLivePanel(initialRoom: String = "all") {
                                     val entity = byId[id] ?: return@mapNotNull null
                                     val name = entity.attributes["friendly_name"] as? String
                                         ?: id.substringAfter('.').replace('_', ' ')
-                                    if (id in excludedIds || !shownInStevora(id, name)) {
+                                    if (id in excludedIds || !shownInStevora(id, name) ||
+                                        deviceCatalog?.devices?.get(id)?.advancedBacklight == true
+                                    ) {
                                         null
                                     } else {
                                         val presentation = deviceCatalog?.devices?.get(id)
@@ -272,6 +280,14 @@ internal fun StevoraLivePanel(initialRoom: String = "all") {
                                 }
                             }.distinctBy { it.id }
                             val allowed = display.map { it.id }.toSet()
+                            val capabilityDevices = deviceCatalog?.devices.orEmpty()
+                            val childDevices = capabilityDevices.filterValues { it.advancedBacklight }
+                            advancedBacklights = display.mapNotNull { control ->
+                                val children = deviceCatalog?.advancedBacklightsFor(control.id, control.room).orEmpty()
+                                (control.id to children).takeIf { children.isNotEmpty() }
+                            }.toMap()
+                            backlightNames = childDevices.mapNotNull { (id, child) -> child.name?.let { id to it } }.toMap()
+                            val observed = allowed + advancedBacklights.values.flatten()
                             activeServerId = server.id
                             activeInstallationId = manifest.installationId
                             roomOrder = sourceRooms.map { it.id }
@@ -279,7 +295,7 @@ internal fun StevoraLivePanel(initialRoom: String = "all") {
                             panelControls = display
                             activeControlIds = display.filter { it.actions.isNotEmpty() }.map { it.id }.toSet()
                             if (selectedRoom != "all" && selectedRoom !in roomOrder) selectedRoom = "all"
-                            entities = snapshot.filter { it.entityId in allowed }
+                            entities = snapshot.filter { it.entityId in observed }
                             // Informational telemetry is picked by HA device class, not a
                             // particular home's HomePod entity ID.
                             val sensors = entities.filter { it.domain == "sensor" }
@@ -300,7 +316,7 @@ internal fun StevoraLivePanel(initialRoom: String = "all") {
                             // state-change events keep the previous server's stream alive.
                             kotlinx.coroutines.withTimeoutOrNull(20_000L) {
                                 changes.collect { event ->
-                                    if (event.entityId in allowed) {
+                                    if (event.entityId in observed) {
                                         entities = entities.filterNot { it.entityId == event.entityId } +
                                             listOfNotNull(event.newState)
                                     }
@@ -327,14 +343,23 @@ internal fun StevoraLivePanel(initialRoom: String = "all") {
         action: StevoraAdaptiveAction,
         parameters: Map<String, Any>,
         confirmed: Boolean,
+        advancedParent: String? = null,
     ) {
         val installationId = activeInstallationId ?: return
+        val permitted = if (advancedParent == null) {
+            entity.entityId in activeControlIds
+        } else {
+            action.confirmationRequired && confirmed &&
+                entity.entityId in advancedBacklights[advancedParent].orEmpty()
+        }
         if (target == null ||
             target != activeServerId ||
             !liveConnected ||
             busy != null ||
-            entity.entityId !in activeControlIds ||
-            entity.state in setOf("unknown", "unavailable") ||
+            !permitted ||
+            entities.firstOrNull { it.entityId == entity.entityId }?.state.let {
+                it == null || it in setOf("unknown", "unavailable")
+            } ||
             action !in adaptiveActions?.get(entity.entityId).orEmpty()
         ) {
             return
@@ -349,6 +374,7 @@ internal fun StevoraLivePanel(initialRoom: String = "all") {
                     action.id,
                     parameters,
                     confirmed,
+                    panelId = wallPanel?.panelId,
                 )
                 if (!accepted) status = localized(bgLanguage, "Командата беше отказана", "Command rejected")
             } catch (e: CancellationException) {
@@ -362,6 +388,7 @@ internal fun StevoraLivePanel(initialRoom: String = "all") {
     }
 
     fun execute(entity: Entity, service: String, data: Map<String, Any?> = emptyMap()) {
+        if (wallPanel != null) return
         if (!liveConnected || busy != null || entity.entityId !in activeControlIds) return
         val targetServerId = activeServerId ?: return
         busy = entity.entityId
@@ -511,7 +538,7 @@ internal fun StevoraLivePanel(initialRoom: String = "all") {
                         Text((if (favoritesOnly) "★ " else "☆ ") + localized(bgLanguage, "Избрани", "Favorites"))
                     }
                 }
-                (listOf("all") + roomOrder).forEach { room ->
+                (if (wallPanel == null) listOf("all") + roomOrder else roomOrder).forEach { room ->
                     val title = if (room == "all") {
                         localized(bgLanguage, "Всички", "All rooms")
                     } else {
@@ -583,7 +610,15 @@ internal fun StevoraLivePanel(initialRoom: String = "all") {
                             group.forEach { (control, entity) ->
                                 androidx.compose.foundation.layout.Box(modifier = Modifier.weight(1f)) {
                                     val controlName = if (bgLanguage) control.labelBg else control.labelEn
-                                    val directToggle = control.actions == setOf("toggle") &&
+                                    val isEnergy = control.category == "energy"
+                                    val energyUnit = (entity.attributes["unit_of_measurement"] as? String)
+                                        ?.takeIf { isEnergy }
+                                    val energyReading = stevoraEnergyReading(entity.state, energyUnit)
+                                    val reading = energyReading?.localizedLabel(bgLanguage)
+                                        ?: stevoraDeviceReading(entity, bgLanguage)
+                                    val childIds = advancedBacklights[control.id].orEmpty()
+                                    val directToggle = !isEnergy && wallPanel == null && childIds.isEmpty() &&
+                                        control.actions == setOf("toggle") &&
                                         entity.domain in setOf("switch", "light", "fan") &&
                                         entity.state in setOf("on", "off")
                                     var expanded by androidx.compose.runtime.saveable.rememberSaveable(
@@ -668,7 +703,7 @@ internal fun StevoraLivePanel(initialRoom: String = "all") {
                                                     )
                                                 }
                                             }
-                                            Text(stevoraDeviceReading(entity, bgLanguage), color = secondary)
+                                            Text(reading, color = secondary)
                                         }
                                     }
                                     if (expanded) {
@@ -685,10 +720,65 @@ internal fun StevoraLivePanel(initialRoom: String = "all") {
                                                     Modifier.verticalScroll(rememberScrollState()),
                                                     verticalArrangement = Arrangement.spacedBy(10.dp),
                                                 ) {
-                                                    Text(stevoraDeviceReading(entity, bgLanguage))
+                                                    Text(reading)
+                                                    if (childIds.isNotEmpty()) {
+                                                        var showBacklights by remember(control.id) { mutableStateOf(false) }
+                                                        OutlinedButton(onClick = { showBacklights = !showBacklights }) {
+                                                            Text(localized(bgLanguage, "Разширени подсветки", "Advanced backlights"))
+                                                        }
+                                                        if (showBacklights) {
+                                                            for (childId in childIds) {
+                                                                val child = entities.firstOrNull { it.entityId == childId } ?: continue
+                                                                Text(backlightNames[childId] ?: localized(bgLanguage, "Подсветка", "Backlight"))
+                                                                Text(stevoraDeviceReading(child, bgLanguage))
+                                                                adaptiveActions?.get(childId).orEmpty().filter {
+                                                                    it.confirmationRequired
+                                                                }.forEach { action ->
+                                                                    androidx.compose.runtime.key(childId, action.id) {
+                                                                        StevoraAdaptiveActionControl(
+                                                                            action,
+                                                                            bgLanguage,
+                                                                            enabled = liveConnected && busy == null &&
+                                                                                child.state !in setOf("unavailable", "unknown"),
+                                                                        ) { parameters, confirmed ->
+                                                                            executeAdaptive(
+                                                                                activeServerId, child, action, parameters,
+                                                                                confirmed, advancedParent = control.id,
+                                                                            )
+                                                                        }
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                    val historyUnit = stevoraEnergyReading("0", energyUnit)?.unit
+                                                    if (historyUnit != null) {
+                                                        val historyServer = activeServerId
+                                                        androidx.compose.runtime.key(
+                                                            historyServer,
+                                                            activeInstallationId,
+                                                            entity.entityId,
+                                                            historyUnit,
+                                                        ) {
+                                                            StevoraEnergyHistory(historyUnit, liveConnected, bgLanguage) { start, end ->
+                                                                if (historyServer == null || manager.getServer()?.id != historyServer) {
+                                                                    null
+                                                                } else {
+                                                                    val history = manager.webSocketRepository(historyServer)
+                                                                        .getStevoraEnergyHistory(start, end, entity.entityId)
+                                                                    if (manager.getServer()?.id == historyServer) {
+                                                                        history?.get(entity.entityId) as? kotlinx.serialization.json.JsonArray
+                                                                            ?: history?.let { kotlinx.serialization.json.JsonArray(emptyList()) }
+                                                                    } else {
+                                                                        null
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
                                                     val available =
                                                         entity.state != "unavailable" && entity.state != "unknown"
-                                                    if (available && liveConnected) {
+                                                    if (!isEnergy && wallPanel == null && available && liveConnected) {
                                                         StevoraDeviceOptions(entity, control.actions, bgLanguage) {
                                                                 service,
                                                                 fields,
@@ -700,7 +790,7 @@ internal fun StevoraLivePanel(initialRoom: String = "all") {
                                                     if (available &&
                                                         liveConnected &&
                                                         catalog != null &&
-                                                        entity.domain in setOf("media_player", "cover")
+                                                        (isEnergy || wallPanel != null || entity.domain in setOf("media_player", "cover"))
                                                     ) {
                                                         val target = activeServerId
                                                         val canAct = busy == null && entity.entityId in activeControlIds
@@ -728,7 +818,7 @@ internal fun StevoraLivePanel(initialRoom: String = "all") {
                                                                 }
                                                             }
                                                         }
-                                                    } else if (control.actions.isEmpty() ||
+                                                    } else if (isEnergy || wallPanel != null || control.actions.isEmpty() ||
                                                         !available ||
                                                         !liveConnected
                                                     ) {

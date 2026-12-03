@@ -23,6 +23,7 @@ import io.homeassistant.companion.android.stevora.StevoraLivePanel
 import io.homeassistant.companion.android.stevora.StevoraAiHome
 import io.homeassistant.companion.android.stevora.StevoraSettingsHome
 import io.homeassistant.companion.android.stevora.StevoraSystemHome
+import io.homeassistant.companion.android.stevora.StevoraWallPanelActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -59,6 +60,9 @@ internal fun HAApp(
     var section by remember { mutableStateOf("home") }
     val bgLanguage = LocalConfiguration.current.locales[0].language == "bg"
     if (onHome) {
+        androidx.compose.runtime.LaunchedEffect(Unit) {
+            if (StevoraWallPanelActivity.enabled(context)) context.startActivity(StevoraWallPanelActivity.intent(context))
+        }
         val dependencies = androidx.compose.runtime.remember(context) {
             dagger.hilt.android.EntryPointAccessors.fromApplication(
                 context.applicationContext,
@@ -145,6 +149,7 @@ internal fun HAApp(
                         onServerSettings = { context.startActivity(SettingsActivity.newInstance(context)) },
                         onVoiceSettings = { context.startActivity(SettingsActivity.newInstance(context, SettingsActivity.Deeplink.AssistSettings)) },
                         onSystemSettings = { context.startActivity(SettingsActivity.newInstance(context)) },
+                        onWallPanel = { context.startActivity(StevoraWallPanelActivity.intent(context)) },
                         onBack = { section = "home" },
                     )
                 }

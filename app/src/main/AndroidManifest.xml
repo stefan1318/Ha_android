@@ -160,6 +160,25 @@
             android:exported="false"
             android:targetActivity="io.homeassistant.companion.android.launch.LaunchActivity" />
 
+        <activity
+            android:name="io.homeassistant.companion.android.stevora.StevoraWallPanelActivity"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode"
+            android:theme="@style/Theme.LaunchScreen" />
+
+        <receiver
+            android:name="io.homeassistant.companion.android.stevora.StevoraPanelDeviceAdmin"
+            android:exported="true"
+            android:permission="android.permission.BIND_DEVICE_ADMIN">
+            <meta-data
+                android:name="android.app.device_admin"
+                android:resource="@xml/stevora_wall_panel_device_admin" />
+            <intent-filter>
+                <action android:name="android.app.action.DEVICE_ADMIN_ENABLED" />
+            </intent-filter>
+        </receiver>
+
         <!-- Start things like SensorWorker on device boot -->
         <receiver android:name=".websocket.WebsocketBroadcastReceiver"
             android:exported="true">

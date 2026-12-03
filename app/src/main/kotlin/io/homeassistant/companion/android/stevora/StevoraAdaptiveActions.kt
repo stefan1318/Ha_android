@@ -97,7 +97,14 @@ internal fun parseStevoraAdaptiveActions(
     }
 }
 
-internal data class StevoraDevicePresentation(val category: String, val name: String?, val icon: String?)
+internal data class StevoraDevicePresentation(
+    val category: String,
+    val name: String?,
+    val icon: String?,
+    val deviceId: String?,
+    val areaId: String?,
+    val advancedBacklight: Boolean,
+)
 
 internal data class StevoraClimateGroup(val areaId: String?, val entityIds: Set<String>)
 
@@ -131,7 +138,14 @@ internal data class StevoraDeviceCatalog(
     val devices: Map<String, StevoraDevicePresentation>,
     val categories: Map<String, String>,
     val climateGroups: Map<String, List<StevoraClimateGroup>>,
-)
+) {
+    fun advancedBacklightsFor(entityId: String, areaId: String): List<String> {
+        val primary = devices[entityId] ?: return emptyList()
+        if (primary.advancedBacklight || primary.deviceId == null || primary.areaId != areaId) return emptyList()
+        return devices.filterValues { it.advancedBacklight && it.deviceId == primary.deviceId && it.areaId == areaId }
+            .keys.toList()
+    }
+}
 
 internal fun parseStevoraDeviceCatalog(
     payload: String?,
@@ -154,6 +168,9 @@ internal fun parseStevoraDeviceCatalog(
                         item.optJSONObject("classification")?.optString("category") ?: "general",
                         item.optJSONObject("names")?.optString(language)?.takeIf(String::isNotBlank),
                         item.optString("icon").takeIf(String::isNotBlank),
+                        item.optString("device_id").takeIf(String::isNotBlank),
+                        item.optString("area_id").takeIf(String::isNotBlank),
+                        isExperience && item.optString("advanced_child") == "backlight",
                     ),
                 )
             }
