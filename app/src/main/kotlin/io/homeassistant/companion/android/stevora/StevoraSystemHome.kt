@@ -48,8 +48,9 @@ internal fun StevoraSystemHome(onBack: () -> Unit) {
 
     LaunchedEffect(manager) {
         var scopeKey: String? = null
-        var cursor: Map<String, Any>? = null
+        var cursor: StevoraHubCursor? = null
         while (isActive) {
+            var delayMillis = 10_000L
             try {
                 val server = manager.getServer()
                 val socket = server?.let { manager.webSocketRepository(it.id) }
@@ -70,7 +71,7 @@ internal fun StevoraSystemHome(onBack: () -> Unit) {
                     scopeKey = nextKey
                 }
                 if (nextKey != null && home != null && socket != null) {
-                    val raw = socket.recoverStevoraEvents(home.installationId, cursor)
+                    val raw = socket.recoverStevoraEvents(home.installationId, cursor?.requestFields())
                     val page = raw?.let(::JSONObject)?.takeIf {
                         it.optInt("schema_version") == 2 && it.optString("installation_id") == home.installationId
                     }
@@ -79,15 +80,25 @@ internal fun StevoraSystemHome(onBack: () -> Unit) {
                         cursor = null
                         latestEvent = null
                     } else {
-                        if (page.optBoolean("reset_required")) latestEvent = null
+                        val reset = page.optBoolean("reset_required")
+                        val hasMore = page.optBoolean("has_more")
+                        val next = StevoraHubCursor(token.getString("epoch"), token.getString("scope"), token.getLong("seq"))
+                        check(next.follows(cursor, reset) && (!hasMore || next != cursor)) {
+                            "Invalid Home Hub recovery cursor"
+                        }
+                        if (reset) latestEvent = null
+                        if (hasMore) delayMillis = 250L
                         recoveredStates = page.optJSONObject("snapshot")
                         val events = page.getJSONArray("events")
-                        val event = events.optJSONObject(events.length() - 1)
-                        val name = event?.optString("entity_id")
-                            ?.takeIf { id -> recoveredStates?.has(id) ?: (allowed?.contains(id) == true) }
-                            ?.let(home.localizedEntityNames::get)
-                        if (name != null) latestEvent = "$name · ${event.optString("at")}"
-                        cursor = mapOf("epoch" to token.getString("epoch"), "scope" to token.getString("scope"), "seq" to token.getLong("seq"))
+                        for (index in events.length() - 1 downTo 0) {
+                            val event = events.getJSONObject(index)
+                            val id = event.getString("entity_id")
+                            if (!(recoveredStates?.has(id) ?: (allowed?.contains(id) == true))) continue
+                            val name = home.localizedEntityNames[id] ?: continue
+                            latestEvent = "$name · ${event.optString("at")}"
+                            break
+                        }
+                        cursor = next
                     }
                 }
                 val pipeline = socket?.resolveStevoraPipeline()
@@ -107,7 +118,7 @@ internal fun StevoraSystemHome(onBack: () -> Unit) {
                 latestEvent = null
                 cursor = null
             }
-            delay(10_000L)
+            delay(delayMillis)
         }
     }
 
