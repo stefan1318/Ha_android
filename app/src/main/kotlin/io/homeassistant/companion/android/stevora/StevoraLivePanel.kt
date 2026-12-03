@@ -56,9 +56,12 @@ import dagger.hilt.components.SingletonComponent
 import io.homeassistant.companion.android.common.data.integration.Entity
 import io.homeassistant.companion.android.common.data.servers.ServerManager
 import kotlin.math.roundToInt
+import io.homeassistant.companion.android.common.data.websocket.impl.entities.StateChangedEvent
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.produceIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
@@ -166,6 +169,7 @@ internal fun StevoraLivePanel(initialRoom: String = "all", wallPanel: StevoraWal
             adaptiveActions = null
             advancedBacklights = emptyMap()
             backlightNames = emptyMap()
+            var pendingEvents: ReceiveChannel<StateChangedEvent>? = null
             try {
                 val server = manager.getServer()
                 if (server == null || (wallPanel != null && server.id != wallPanel.serverId)) {
@@ -206,6 +210,8 @@ internal fun StevoraLivePanel(initialRoom: String = "all", wallPanel: StevoraWal
                     if (changes == null) {
                         status = localized(bgLanguage, "Няма връзка — нов опит…", "Hub unavailable — retrying")
                     } else {
+                        val received = changes.produceIn(this)
+                        pendingEvents = received
                         val manifestRaw = repo.getStevoraManifestJson(if (bgLanguage) "bg" else "en")
                         val manifestOk = manifestRaw != null &&
                             StevoraHomeProjection.apply(server.id, manifestRaw)
@@ -315,11 +321,15 @@ internal fun StevoraLivePanel(initialRoom: String = "all", wallPanel: StevoraWal
                             // Refresh active server + manifest at least every 20 s, even if
                             // state-change events keep the previous server's stream alive.
                             kotlinx.coroutines.withTimeoutOrNull(20_000L) {
-                                changes.collect { event ->
-                                    if (event.entityId in observed) {
-                                        entities = entities.filterNot { it.entityId == event.entityId } +
-                                            listOfNotNull(event.newState)
+                                for (event in received) {
+                                    if (event.entityId !in observed) continue
+                                    val current = entities.firstOrNull { it.entityId == event.entityId }
+                                    val eventState = event.newState ?: event.oldState
+                                    if (current != null && eventState != null && eventState.lastUpdated < current.lastUpdated) {
+                                        continue
                                     }
+                                    entities = entities.filterNot { it.entityId == event.entityId } +
+                                        listOfNotNull(event.newState)
                                 }
                             }
                             status = localized(bgLanguage, "Опресняване на STEVORA…", "Refreshing STEVORA…")
@@ -331,6 +341,8 @@ internal fun StevoraLivePanel(initialRoom: String = "all", wallPanel: StevoraWal
             } catch (e: Exception) {
                 liveConnected = false
                 status = localized(bgLanguage, "Проблем с връзката — нов опит…", "Connection unavailable — retrying")
+            } finally {
+                pendingEvents?.cancel()
             }
             liveConnected = false
             delay(2_000L)
