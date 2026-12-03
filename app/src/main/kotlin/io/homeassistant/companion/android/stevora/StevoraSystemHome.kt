@@ -30,6 +30,7 @@ import io.homeassistant.companion.android.common.data.servers.ServerManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import org.json.JSONObject
 
 @Composable
 internal fun StevoraSystemHome(onBack: () -> Unit) {
@@ -42,9 +43,12 @@ internal fun StevoraSystemHome(onBack: () -> Unit) {
     var connection by remember { mutableStateOf(localized("Проверка на Home Hub…", "Checking Home Hub…")) }
     var total by remember { mutableStateOf<Int?>(null) }
     var unavailable by remember { mutableStateOf<Int?>(null) }
+    var latestEvent by remember { mutableStateOf<String?>(null) }
     var aiRouting by remember { mutableStateOf(localized("Проверка…", "Checking…")) }
 
     LaunchedEffect(manager) {
+        var scopeKey: String? = null
+        var cursor: Map<String, Any>? = null
         while (isActive) {
             try {
                 val server = manager.getServer()
@@ -54,6 +58,34 @@ internal fun StevoraSystemHome(onBack: () -> Unit) {
                     StevoraHomeProjection.home.value[server.id]?.entityMappings?.values?.flatten()?.toSet()
                 } else null
                 val snapshot = allowed?.let { ids -> socket?.getStates()?.filter { it.entityId in ids } }
+                val home = server?.let { StevoraHomeProjection.home.value[it.id] }
+                val user = socket?.getCurrentUser()
+                val nextKey = if (snapshot != null && home != null && user != null) {
+                    "${server.id}/${home.installationId}/${user.id}"
+                } else null
+                if (scopeKey != nextKey) {
+                    cursor = null
+                    latestEvent = null
+                    scopeKey = nextKey
+                }
+                if (nextKey != null && home != null && socket != null) {
+                    val raw = socket.recoverStevoraEvents(home.installationId, cursor)
+                    val page = raw?.let(::JSONObject)?.takeIf {
+                        it.optInt("schema_version") == 2 && it.optString("installation_id") == home.installationId
+                    }
+                    val token = page?.optJSONObject("cursor")
+                    if (token == null || manager.getServer()?.id != server.id) {
+                        cursor = null
+                        latestEvent = null
+                    } else {
+                        if (page.optBoolean("reset_required")) latestEvent = null
+                        val events = page.getJSONArray("events")
+                        val event = events.optJSONObject(events.length() - 1)
+                        val name = event?.optString("entity_id")?.let(home.localizedEntityNames::get)
+                        if (name != null) latestEvent = "$name · ${event.optString("at")}"
+                        cursor = mapOf("epoch" to token.getString("epoch"), "scope" to token.getString("scope"), "seq" to token.getLong("seq"))
+                    }
+                }
                 val pipeline = socket?.resolveStevoraPipeline()
                 aiRouting = pipeline?.name ?: localized("Недостъпно", "Unavailable")
                 connection = if (snapshot != null) "● ONLINE" else "● OFFLINE"
@@ -66,6 +98,8 @@ internal fun StevoraSystemHome(onBack: () -> Unit) {
                 total = null
                 unavailable = null
                 aiRouting = "Unavailable"
+                latestEvent = null
+                cursor = null
             }
             delay(10_000L)
         }
@@ -83,6 +117,7 @@ internal fun StevoraSystemHome(onBack: () -> Unit) {
             localized("Регистрирани устройства и състояния", "Registered entity states") to (total?.toString() ?: "—"),
             localized("Недостъпни или неизвестни", "Unavailable or unknown") to (unavailable?.toString() ?: "—"),
             localized("Маршрутизиране на AI", "AI pipeline routing") to aiRouting,
+            localized("Последно събитие в Hub", "Latest Hub event") to (latestEvent ?: "—"),
         ).forEach { (title, value) ->
             Card(
                 modifier = Modifier.fillMaxWidth(),

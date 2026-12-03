@@ -161,6 +161,17 @@ class WebSocketRepositoryImpl internal constructor(
         return if (response?.success == true) response.result?.toString() else null
     }
 
+    override suspend fun recoverStevoraEvents(installationId: String, cursor: Map<String, Any>?): String? {
+        val fields = buildMap<String, Any> {
+            put("type", "stevora/os/v2/hub/events")
+            put("schema_version", 2)
+            put("installation_id", installationId)
+            if (cursor != null) put("cursor", cursor)
+        }
+        val reply = webSocketCore.sendMessage(fields)
+        return reply?.result?.toString()?.takeIf { reply.success == true }
+    }
+
     override suspend fun getStevoraManifestChanges(): Flow<Unit>? {
         val revisions = listOfNotNull(
             webSocketCore.subscribeTo<Unit>(WebSocketConstants.STEVORA_MANIFEST_SUBSCRIBE),

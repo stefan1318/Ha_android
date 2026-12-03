@@ -62,6 +62,9 @@ interface WebSocketRepository {
 
     suspend fun getStevoraCapabilityCatalogJson(language: String, installationId: String): String? = null
 
+    /** Recover the next authorized Hub event page using the server-issued cursor. */
+    suspend fun recoverStevoraEvents(installationId: String, cursor: Map<String, Any>?): String? = null
+
     suspend fun getStevoraManifestChanges(): Flow<Unit>? = null
 
     suspend fun getStevoraManifestJson(language: String = java.util.Locale.getDefault().language): String?
