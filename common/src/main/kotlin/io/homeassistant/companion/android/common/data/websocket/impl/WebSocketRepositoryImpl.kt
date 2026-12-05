@@ -126,6 +126,13 @@ class WebSocketRepositoryImpl internal constructor(
             receipt["status"] == JsonPrimitive("accepted")
     }
 
+    override suspend fun getStevoraPanelIdentity(): String? {
+        val response = webSocketCore.sendMessage(
+            mapOf("type" to "stevora/os/v2/panel/identity", "schema_version" to 2),
+        )
+        return if (response?.success == true) response.result?.toString() else null
+    }
+
     override suspend fun stevoraPanelSession(installationId: String, panelId: String, name: String?): String? {
         val fields = mutableMapOf<String, Any>(
             "type" to if (name == null) "stevora/os/v2/panel/session" else "stevora/os/v2/panel/enroll",
