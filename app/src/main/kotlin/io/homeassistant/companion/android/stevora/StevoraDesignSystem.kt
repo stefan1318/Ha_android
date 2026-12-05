@@ -19,19 +19,21 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-/** STEVORA UI/UX 3: shared tokens for native home, rooms and climate screens. */
+/** STEVORA Premium UI 2.0 tokens from contracts/premium-ui/v2/tokens.json. */
 internal object StevoraDesign {
-    val background = Color(0xFF090B13)
-    val surface = Color(0xFF151C2D)
-    val surfaceRaised = Color(0xFF242B42)
-    val accent = Color(0xFF9AF4DE)
+    val background = Color(0xFF0B101B)
+    val surface = Color(0xFF151D2C)
+    val surfaceRaised = Color(0xFF212C40)
+    val accent = Color(0xFF9CB9FF)
     val foreground = Color(0xFFF3F5FF)
     val muted = Color(0xFFA7B3CD)
     val border = Color(0xFF434F6C)
     val success = Color(0xFF65E9C5)
-    val gradient = Brush.verticalGradient(listOf(Color(0xFF272044), background, Color(0xFF112936)))
-    val hero = Brush.horizontalGradient(listOf(Color(0xFF17343C), Color(0xFF302748)))
-    val cardShape = RoundedCornerShape(22.dp)
+    val gridGap = 12.dp
+    val deviceCardMinWidth = 286.dp
+    val gradient = Brush.verticalGradient(listOf(Color(0xFF25203F), background, Color(0xFF172741)))
+    val hero = Brush.horizontalGradient(listOf(Color(0xFF172741), Color(0xFF302748)))
+    val cardShape = RoundedCornerShape(20.dp)
 }
 
 @Composable

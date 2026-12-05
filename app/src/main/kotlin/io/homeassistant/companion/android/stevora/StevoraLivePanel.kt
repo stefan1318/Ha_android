@@ -452,10 +452,13 @@ internal fun StevoraLivePanel(initialRoom: String = "all", wallPanel: StevoraWal
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize().background(StevoraDesign.gradient)) {
         val wide = maxWidth >= 700.dp
-        val columns = if (wide) 2 else 1
+        val sidePadding = if (wide) 28.dp else 16.dp
+        val contentWidth = maxWidth - sidePadding * 2
+        val columns = ((contentWidth + StevoraDesign.gridGap) /
+            (StevoraDesign.deviceCardMinWidth + StevoraDesign.gridGap)).toInt().coerceIn(1, 3)
         Column(
             modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-                .padding(horizontal = if (wide) 28.dp else 16.dp, vertical = 20.dp),
+                .padding(horizontal = sidePadding, vertical = 20.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Row(
@@ -610,7 +613,7 @@ internal fun StevoraLivePanel(initialRoom: String = "all", wallPanel: StevoraWal
                     items.chunked(columns).forEach { group ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(StevoraDesign.gridGap),
                         ) {
                             group.forEach { (control, entity) ->
                                 androidx.compose.foundation.layout.Box(modifier = Modifier.weight(1f)) {
