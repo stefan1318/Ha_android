@@ -1,7 +1,6 @@
 package io.homeassistant.companion.android.stevora
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -121,7 +120,11 @@ internal interface StevoraServerEntryPoint {
  * The dashboard and Home Assistant entities are never modified by this screen.
  */
 @Composable
-internal fun StevoraLivePanel(initialRoom: String = "all", wallPanel: StevoraWallPanelSession? = null) {
+internal fun StevoraLivePanel(
+    initialRoom: String = "all",
+    wallPanel: StevoraWallPanelSession? = null,
+    authorizeDeviceSettings: ((() -> Unit) -> Unit)? = null,
+) {
     val context = LocalContext.current.applicationContext
     val bgLanguage = LocalConfiguration.current.locales[0].language == "bg"
     val manager = remember(context) {
@@ -151,8 +154,13 @@ internal fun StevoraLivePanel(initialRoom: String = "all", wallPanel: StevoraWal
     val prefs =
         remember(context) { context.getSharedPreferences("stevora.favorites", android.content.Context.MODE_PRIVATE) }
     var favoriteScope by remember { mutableStateOf<String?>(null) }
+    var administratorScope by remember { mutableStateOf<Int?>(null) }
     var favorites by remember { mutableStateOf(emptySet<String>()) }
     var favoritesOnly by remember { mutableStateOf(false) }
+    var editingOrder by remember(favoriteScope) { mutableStateOf(false) }
+    var tileOrder by remember(favoriteScope) {
+        mutableStateOf(favoriteScope?.let { prefs.getString("order/$it", null)?.split("\n") }.orEmpty())
+    }
 
     // Discover against the currently active HA server. Never use another home's
     // cached manifest or hardcoded Dunav entity IDs after switching servers.
@@ -256,8 +264,9 @@ internal fun StevoraLivePanel(initialRoom: String = "all", wallPanel: StevoraWal
                         if (snapshot == null) {
                             status = localized(bgLanguage, "Няма връзка — нов опит…", "Hub unavailable — retrying")
                         } else {
-                            favoriteScope =
-                                repo.getCurrentUser()?.let { "${server.id}/${manifest.installationId}/${it.id}" }
+                            val user = repo.getCurrentUser()
+                            favoriteScope = user?.let { "${server.id}/${manifest.installationId}/${it.id}" }
+                            administratorScope = server.id.takeIf { wallPanel == null && (user?.isAdmin == true || user?.isOwner == true) }
                             favorites = favoriteScope?.let { prefs.getStringSet(it, emptySet())?.toSet() }.orEmpty()
                             val sourceRooms = manifest.rooms.filter { wallPanel == null || it.id in wallPanel.allowedRoomIds }
                             val mappedEntities = manifest.entityMappings
@@ -542,6 +551,11 @@ internal fun StevoraLivePanel(initialRoom: String = "all", wallPanel: StevoraWal
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 if (favoriteScope != null) {
+                    if (favoriteScope != null && wallPanel == null) {
+                        TextButton(onClick = { editingOrder = !editingOrder }) {
+                            Text(if (editingOrder) localized(bgLanguage, "Готово", "Done") else localized(bgLanguage, "Подредба", "Reorder"))
+                        }
+                    }
                     OutlinedButton(onClick = { favoritesOnly = !favoritesOnly }) {
                         Text((if (favoritesOnly) "★ " else "☆ ") + localized(bgLanguage, "Избрани", "Favorites"))
                     }
@@ -605,7 +619,7 @@ internal fun StevoraLivePanel(initialRoom: String = "all", wallPanel: StevoraWal
                     .filter { it.id in section.entityIds && (!favoritesOnly || it.id in favorites) }
                     .mapNotNull { control ->
                         entities.firstOrNull { it.entityId == control.id }?.let { control to it }
-                    }
+                    }.sortedBy { (control, _) -> tileOrder.indexOf(control.id).takeIf { it >= 0 } ?: Int.MAX_VALUE }
                 if (items.isNotEmpty()) {
                     val title = section.areaId?.let { roomNames[it] ?: it }
                         ?: localized(bgLanguage, "Обща система", "Shared system")
@@ -625,25 +639,17 @@ internal fun StevoraLivePanel(initialRoom: String = "all", wallPanel: StevoraWal
                                     val reading = energyReading?.localizedLabel(bgLanguage)
                                         ?: stevoraDeviceReading(entity, bgLanguage)
                                     val childIds = advancedBacklights[control.id].orEmpty()
-                                    val directToggle = !isEnergy && wallPanel == null && childIds.isEmpty() &&
-                                        control.actions == setOf("toggle") &&
-                                        entity.domain in setOf("switch", "light", "fan") &&
-                                        entity.state in setOf("on", "off")
                                     var expanded by androidx.compose.runtime.saveable.rememberSaveable(
                                         activeServerId,
                                         entity.entityId,
                                     ) {
                                         mutableStateOf(false)
                                     }
-                                    val openDevice = {
-                                        if (directToggle &&
-                                            liveConnected
-                                        ) {
-                                            execute(entity, if (entity.state == "on") "turn_off" else "turn_on")
-                                        } else {
-                                            expanded = true
-                                        }
+                                    var deviceSettingsAuthorized by remember(activeServerId, entity.entityId, wallPanel, expanded) {
+                                        mutableStateOf(false)
                                     }
+                                    var settingsOpen by remember(activeServerId, entity.entityId) { mutableStateOf(false) }
+                                    val openDevice = { expanded = true }
                                     val activeColor by animateColorAsState(
                                         targetValue = if (entity.state == "on" ||
                                             (entity.domain == "climate" && entity.state != "off")
@@ -655,63 +661,116 @@ internal fun StevoraLivePanel(initialRoom: String = "all", wallPanel: StevoraWal
                                         animationSpec = tween(320),
                                         label = "stevora-device-state",
                                     )
-                                    Card(
-                                        colors = CardDefaults.cardColors(containerColor = activeColor),
-                                        shape = RoundedCornerShape(20.dp),
-                                        border = BorderStroke(1.dp, panelBorder),
-                                        modifier = Modifier.fillMaxWidth().animateContentSize().clickable(
-                                            onClick = openDevice,
-                                        ),
-                                    ) {
-                                        Column(
-                                            Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-                                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                                    StevoraDeviceTileFrame(color = activeColor, onOpen = openDevice) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically,
                                         ) {
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.SpaceBetween,
-                                                verticalAlignment = Alignment.CenterVertically,
-                                            ) {
-                                                TextButton(onClick = openDevice, modifier = Modifier.weight(1f)) {
-                                                    Row(
-                                                        modifier = Modifier.fillMaxWidth(),
-                                                        verticalAlignment = Alignment.CenterVertically,
-                                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                                    ) {
-                                                        StevoraLiveDeviceIcon(entity, control.category, control.icon, liveConnected)
-                                                        Text(controlName, color = white, fontSize = 17.sp)
-                                                    }
+                                            TextButton(onClick = openDevice, modifier = Modifier.weight(1f)) {
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                                ) {
+                                                    StevoraLiveDeviceIcon(entity, control.category, control.icon, liveConnected)
+                                                    Text(controlName, color = white, fontSize = 17.sp)
                                                 }
-                                                favoriteScope?.let { key ->
-                                                    androidx.compose.material3.TextButton(onClick = {
-                                                        favorites =
-                                                            if (entity.entityId in
-                                                                favorites
-                                                            ) {
-                                                                favorites - entity.entityId
-                                                            } else {
-                                                                favorites + entity.entityId
-                                                            }
-                                                        prefs.edit().putStringSet(key, favorites).apply()
-                                                    }) {
-                                                        Text(
-                                                            if (entity.entityId in favorites) "★" else "☆",
-                                                            modifier = Modifier.semantics {
-                                                                contentDescription =
-                                                                    localized(bgLanguage, "Избрани", "Favorite")
-                                                            },
-                                                        )
-                                                    }
-                                                }
-                                                if (busy == entity.entityId) {
-                                                    CircularProgressIndicator(
-                                                        modifier = Modifier.size(18.dp),
-                                                        color = cyan,
-                                                        strokeWidth = 2.dp,
+                                            }
+                                            favoriteScope?.let { key ->
+                                                androidx.compose.material3.TextButton(onClick = {
+                                                    favorites =
+                                                        if (entity.entityId in
+                                                            favorites
+                                                        ) {
+                                                            favorites - entity.entityId
+                                                        } else {
+                                                            favorites + entity.entityId
+                                                        }
+                                                    prefs.edit().putStringSet(key, favorites).apply()
+                                                }) {
+                                                    Text(
+                                                        if (entity.entityId in favorites) "★" else "☆",
+                                                        modifier = Modifier.semantics {
+                                                            contentDescription =
+                                                                localized(bgLanguage, "Избрани", "Favorite")
+                                                        },
                                                     )
                                                 }
                                             }
-                                            Text(reading, color = secondary)
+                                            if (busy == entity.entityId) {
+                                                CircularProgressIndicator(
+                                                    modifier = Modifier.size(18.dp),
+                                                    color = cyan,
+                                                    strokeWidth = 2.dp,
+                                                )
+                                            }
+                                        }
+                                        Text(reading, color = secondary)
+                                        if (editingOrder && wallPanel == null) {
+                                            val ids = items.map { it.first.id }
+                                            val index = ids.indexOf(control.id)
+                                            Row {
+                                                for ((offset, label) in listOf(
+                                                    -1 to localized(bgLanguage, "Нагоре", "Move up"),
+                                                    1 to localized(bgLanguage, "Надолу", "Move down"),
+                                                )) {
+                                                    TextButton(enabled = index + offset in ids.indices, onClick = {
+                                                        val updated = ids.toMutableList()
+                                                        updated.add(index + offset, updated.removeAt(index))
+                                                        tileOrder = tileOrder.filterNot { it in ids } + updated
+                                                        favoriteScope?.let { key ->
+                                                            prefs.edit().putString("order/$key", tileOrder.joinToString("\n")).apply()
+                                                        }
+                                                    }) { Text(label) }
+                                                }
+                                            }
+                                        } else if (liveConnected && entity.entityId in activeControlIds &&
+                                            entity.state !in setOf("unknown", "unavailable")
+                                        ) {
+                                            val powerAction = if (entity.state == "off") "turn_on" else "turn_off"
+                                            val ids = when (entity.domain) {
+                                                "light", "switch", "fan", "climate" -> setOf(powerAction)
+                                                "media_player" -> if (entity.state == "off") setOf("turn_on") else setOf("media_play_pause", "turn_off")
+                                                "cover" -> setOf(when (entity.state) {
+                                                    "opening", "closing" -> "stop_cover"
+                                                    "closed" -> "open_cover"
+                                                    else -> "close_cover"
+                                                })
+                                                "vacuum" -> if (entity.state == "cleaning") setOf("pause", "return_to_base") else setOf("start", "return_to_base")
+                                                else -> emptySet()
+                                            }
+                                            val issued = adaptiveActions?.get(entity.entityId).orEmpty().filter {
+                                                it.id in ids && it.parameters.isEmpty()
+                                            }
+                                            issued.forEach { action ->
+                                                StevoraAdaptiveActionControl(action, bgLanguage, busy == null) { parameters, confirmed ->
+                                                    executeAdaptive(activeServerId, entity, action, parameters, confirmed)
+                                                }
+                                            }
+                                            if (adaptiveActions == null && wallPanel == null && "toggle" in control.actions &&
+                                                entity.domain in setOf("light", "switch", "fan") && entity.state in setOf("on", "off")
+                                            ) {
+                                                TextButton(enabled = busy == null, onClick = { execute(entity, powerAction) }) {
+                                                    Text(if (entity.state == "on") localized(bgLanguage, "Изключи", "Turn off")
+                                                        else localized(bgLanguage, "Включи", "Turn on"))
+                                                }
+                                            }
+                                        }
+                                    }
+                                    val adminServer = administratorScope
+                                    if (settingsOpen && wallPanel == null && liveConnected && adminServer != null &&
+                                        adminServer == activeServerId
+                                    ) {
+                                        androidx.compose.ui.window.Dialog(onDismissRequest = { settingsOpen = false }) {
+                                            androidx.compose.material3.Surface {
+                                                StevoraManagersHome(
+                                                    StevoraSettingsPage.Devices,
+                                                    adminServer,
+                                                    onBack = { settingsOpen = false },
+                                                    initialEntity = entity.entityId,
+                                                )
+                                            }
                                         }
                                     }
                                     if (expanded) {
@@ -729,7 +788,24 @@ internal fun StevoraLivePanel(initialRoom: String = "all", wallPanel: StevoraWal
                                                     verticalArrangement = Arrangement.spacedBy(10.dp),
                                                 ) {
                                                     Text(reading)
-                                                    if (childIds.isNotEmpty()) {
+                                                    if (wallPanel == null && liveConnected && administratorScope != null &&
+                                                        administratorScope == activeServerId
+                                                    ) {
+                                                        OutlinedButton(onClick = {
+                                                            expanded = false
+                                                            settingsOpen = true
+                                                        }) {
+                                                            Text(localized(bgLanguage, "Настройки на устройството", "Device settings"))
+                                                        }
+                                                    }
+                                                    if (childIds.isNotEmpty() && wallPanel != null && !deviceSettingsAuthorized) {
+                                                        OutlinedButton(onClick = {
+                                                            authorizeDeviceSettings?.invoke { deviceSettingsAuthorized = true }
+                                                        }, enabled = authorizeDeviceSettings != null) {
+                                                            Text(localized(bgLanguage, "Настройки на устройството · ПИН", "Device settings · PIN"))
+                                                        }
+                                                    }
+                                                    if (childIds.isNotEmpty() && (wallPanel == null || deviceSettingsAuthorized)) {
                                                         var showBacklights by remember(control.id) { mutableStateOf(false) }
                                                         OutlinedButton(onClick = { showBacklights = !showBacklights }) {
                                                             Text(localized(bgLanguage, "Разширени подсветки", "Advanced backlights"))

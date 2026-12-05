@@ -43,7 +43,12 @@ private fun JSONArray?.records(): List<JSONObject> =
 
 /** Admin authorization is enforced by the STEVORA integration, never by Compose. */
 @Composable
-internal fun StevoraManagersHome(page: StevoraSettingsPage, serverId: Int, onBack: () -> Unit) {
+internal fun StevoraManagersHome(
+    page: StevoraSettingsPage,
+    serverId: Int,
+    onBack: () -> Unit,
+    initialEntity: String? = null,
+) {
     val context = LocalContext.current.applicationContext
     val bg = LocalConfiguration.current.locales[0].language == "bg"
     fun tr(a: String, b: String) = if (bg) a else b
@@ -400,13 +405,78 @@ internal fun StevoraManagersHome(page: StevoraSettingsPage, serverId: Int, onBac
                     StevoraChoice(id, label, listOfNotNull(names[entity.optString("area_id")], original.takeIf { it != label }, id).joinToString(" · "))
                 }
             }
-            var selectedDevice by rememberSaveable(serverId) { mutableStateOf<String?>(null) }
+            var selectedDevice by rememberSaveable(serverId, initialEntity) { mutableStateOf(initialEntity) }
             StevoraSettingsPicker(stringResource(R.string.stevora_choose_device), options, selectedDevice) { selectedDevice = it }
             val entity = inventory.firstOrNull { it.optString("entity_id") == selectedDevice }
             if (entity != null) {
                 val id = entity.getString("entity_id")
                 LaunchedEffect(id, rooms) { editDevice(id) }
                 if (editingEntity == id) {
+                    var registry by remember(serverId, id) { mutableStateOf<JSONObject?>(null) }
+                    var registryChange by remember(serverId, id) { mutableStateOf<String?>(null) }
+                    LaunchedEffect(serverId, id, refresh) {
+                        registry = try {
+                            manager.webSocketRepository(serverId).stevoraManagerCommand(
+                                "config/entity_registry/get", mapOf("entity_id" to id),
+                            )?.let(::JSONObject)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            null
+                        }
+                    }
+                    val entry = registry
+                    if (entry != null) {
+                        for (key in listOf("hidden_by", "disabled_by")) {
+                            if (!entry.has(key) || !entry.isNull(key) && entry.optString(key) != "user") continue
+                            val marked = !entry.isNull(key)
+                            val label = when (key) {
+                                "hidden_by" -> if (marked) tr("Покажи в Home Assistant", "Show in Home Assistant")
+                                    else tr("Скрий в Home Assistant", "Hide in Home Assistant")
+                                else -> if (marked) tr("Активирай в Home Assistant", "Enable in Home Assistant")
+                                    else tr("Деактивирай в Home Assistant", "Disable in Home Assistant")
+                            }
+                            OutlinedButton(enabled = !busy, onClick = { registryChange = key }) { Text(label) }
+                            if (registryChange == key) {
+                                androidx.compose.material3.AlertDialog(
+                                    onDismissRequest = { registryChange = null },
+                                    title = { Text(label) },
+                                    text = { Text(id) },
+                                    confirmButton = {
+                                        androidx.compose.material3.TextButton(onClick = {
+                                            registryChange = null
+                                            busy = true
+                                            scope.launch {
+                                                try {
+                                                    val socket = manager.webSocketRepository(serverId)
+                                                    val current = socket.stevoraManagerCommand(
+                                                        "config/entity_registry/get", mapOf("entity_id" to id),
+                                                    )?.let(::JSONObject)
+                                                    check(manager.getServer()?.id == serverId && current?.has(key) == true &&
+                                                        current.optString(key) == entry.optString(key))
+                                                    val reply = socket.stevoraManagerCommand(
+                                                        "config/entity_registry/update",
+                                                        mapOf("entity_id" to id, key to if (marked) null else "user"),
+                                                    )?.let(::JSONObject) ?: error(tr("Промяната е отказана.", "Change rejected."))
+                                                    if (reply.optBoolean("require_restart")) {
+                                                        status = tr("Нужно е рестартиране на Home Assistant.", "Home Assistant needs a restart.")
+                                                    }
+                                                    refresh++
+                                                } catch (e: CancellationException) {
+                                                    throw e
+                                                } catch (e: Exception) {
+                                                    status = e.message ?: tr("Промяната е отказана.", "Change rejected.")
+                                                } finally {
+                                                    busy = false
+                                                }
+                                            }
+                                        }) { Text(label) }
+                                    },
+                                )
+                            }
+                        }
+                    }
+
                     for (locale in listOf("bg", "en")) {
                         OutlinedTextField(
                             value = localizedDeviceNames[id]?.get(locale) ?: "",

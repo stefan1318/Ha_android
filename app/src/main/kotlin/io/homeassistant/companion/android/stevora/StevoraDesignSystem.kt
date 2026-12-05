@@ -1,9 +1,12 @@
 package io.homeassistant.companion.android.stevora
 
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -62,5 +65,26 @@ internal fun StevoraMetricCard(
             Text(value, color = StevoraDesign.foreground, fontSize = 25.sp)
             if (detail.isNotBlank()) Text(detail, color = StevoraDesign.accent, fontSize = 11.sp)
         }
+    }
+}
+
+
+@Composable
+internal fun StevoraDeviceTileFrame(
+    color: Color,
+    onOpen: () -> Unit,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = color),
+        shape = StevoraDesign.cardShape,
+        border = BorderStroke(1.dp, StevoraDesign.border),
+        modifier = Modifier.fillMaxWidth().animateContentSize().clickable(onClick = onOpen),
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+            content = content,
+        )
     }
 }
