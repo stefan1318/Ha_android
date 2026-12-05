@@ -51,6 +51,9 @@ interface WebSocketRepository {
         panelId: String? = null,
     ): Boolean = false
 
+    /** Authenticated STEVORA OS identity; fail closed if unavailable. */
+    suspend fun getStevoraPanelIdentity(): String? = null
+
     /** Enroll or refresh a wall panel on the authenticated server. */
     suspend fun stevoraPanelSession(installationId: String, panelId: String, name: String? = null): String? = null
 
