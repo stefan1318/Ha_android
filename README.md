@@ -15,7 +15,7 @@
 
 [Wiki home](docs/wiki/Home.md) · [Architecture & discovery](docs/wiki/Architecture.md) · [Build, testing & releases](docs/wiki/Build-and-Release.md) · [Security & troubleshooting](docs/wiki/Security-and-Troubleshooting.md).
 
-[STEVORA agent rules](STEVORA_AGENTS.md) · [Build workflows](.github/workflows/stevora-debug.yml) · [Full-release workflow](.github/workflows/stevora-full-release.yml) · [GitHub Actions](actions).
+[STEVORA agent rules](STEVORA_AGENTS.md) · [Build workflows](.github/workflows/stevora-debug.yml) · [Full-release workflow](.github/workflows/stevora-full-release.yml) · [GitHub Actions](https://github.com/stefan1318/Ha_android/actions).
 
 The `docs/wiki` pages are versioned, **wiki-ready source pages**, not edits to GitHub's separate native Wiki.
 
