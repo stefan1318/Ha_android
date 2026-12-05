@@ -57,6 +57,8 @@ import io.homeassistant.companion.android.common.data.servers.ServerManager
 import kotlin.math.roundToInt
 import io.homeassistant.companion.android.common.data.websocket.impl.entities.StateChangedEvent
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
@@ -151,15 +153,27 @@ internal fun StevoraLivePanel(
     var temperatureSensorId by remember { mutableStateOf<String?>(null) }
     var humiditySensorId by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
-    val prefs =
-        remember(context) { context.getSharedPreferences("stevora.favorites", android.content.Context.MODE_PRIVATE) }
+    val preferenceWrites = remember { Dispatchers.IO.limitedParallelism(1) }
+    val prefs by androidx.compose.runtime.produceState<android.content.SharedPreferences?>(null, context) {
+        value = withContext(Dispatchers.IO) {
+            context.getSharedPreferences("stevora.favorites", android.content.Context.MODE_PRIVATE)
+        }
+    }
     var favoriteScope by remember { mutableStateOf<String?>(null) }
     var administratorScope by remember { mutableStateOf<Int?>(null) }
-    var favorites by remember { mutableStateOf(emptySet<String>()) }
+    var favorites by remember(favoriteScope) { mutableStateOf(emptySet<String>()) }
     var favoritesOnly by remember { mutableStateOf(false) }
     var editingOrder by remember(favoriteScope) { mutableStateOf(false) }
-    var tileOrder by remember(favoriteScope) {
-        mutableStateOf(favoriteScope?.let { prefs.getString("order/$it", null)?.split("\n") }.orEmpty())
+    var tileOrder by remember(favoriteScope) { mutableStateOf(emptyList<String>()) }
+    LaunchedEffect(prefs, favoriteScope) {
+        val store = prefs ?: return@LaunchedEffect
+        val key = favoriteScope ?: return@LaunchedEffect
+        val (savedFavorites, savedOrder) = withContext(Dispatchers.IO) {
+            store.getStringSet(key, emptySet())?.toSet().orEmpty() to
+                store.getString("order/$key", null)?.split("\n").orEmpty()
+        }
+        favorites = savedFavorites
+        tileOrder = savedOrder
     }
 
     // Discover against the currently active HA server. Never use another home's
@@ -267,7 +281,6 @@ internal fun StevoraLivePanel(
                             val user = repo.getCurrentUser()
                             favoriteScope = user?.let { "${server.id}/${manifest.installationId}/${it.id}" }
                             administratorScope = server.id.takeIf { wallPanel == null && (user?.isAdmin == true || user?.isOwner == true) }
-                            favorites = favoriteScope?.let { prefs.getStringSet(it, emptySet())?.toSet() }.orEmpty()
                             val sourceRooms = manifest.rooms.filter { wallPanel == null || it.id in wallPanel.allowedRoomIds }
                             val mappedEntities = manifest.entityMappings
                             val byId = snapshot.associateBy { it.entityId }
@@ -551,7 +564,7 @@ internal fun StevoraLivePanel(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 if (favoriteScope != null) {
-                    if (favoriteScope != null && wallPanel == null) {
+                    if (favoriteScope != null && prefs != null && wallPanel == null) {
                         TextButton(onClick = { editingOrder = !editingOrder }) {
                             Text(if (editingOrder) localized(bgLanguage, "Готово", "Done") else localized(bgLanguage, "Подредба", "Reorder"))
                         }
@@ -677,7 +690,7 @@ internal fun StevoraLivePanel(
                                                     Text(controlName, color = white, fontSize = 17.sp)
                                                 }
                                             }
-                                            favoriteScope?.let { key ->
+                                            favoriteScope?.takeIf { prefs != null }?.let { key ->
                                                 androidx.compose.material3.TextButton(onClick = {
                                                     favorites =
                                                         if (entity.entityId in
@@ -687,7 +700,8 @@ internal fun StevoraLivePanel(
                                                         } else {
                                                             favorites + entity.entityId
                                                         }
-                                                    prefs.edit().putStringSet(key, favorites).apply()
+                                                    val selected = favorites
+                                                    scope.launch(preferenceWrites) { prefs?.edit()?.putStringSet(key, selected)?.apply() }
                                                 }) {
                                                     Text(
                                                         if (entity.entityId in favorites) "★" else "☆",
@@ -719,8 +733,9 @@ internal fun StevoraLivePanel(
                                                         val updated = ids.toMutableList()
                                                         updated.add(index + offset, updated.removeAt(index))
                                                         tileOrder = tileOrder.filterNot { it in ids } + updated
-                                                        favoriteScope?.let { key ->
-                                                            prefs.edit().putString("order/$key", tileOrder.joinToString("\n")).apply()
+                                                        favoriteScope?.takeIf { prefs != null }?.let { key ->
+                                                            val ordered = tileOrder.joinToString("\n")
+                                                            scope.launch(preferenceWrites) { prefs?.edit()?.putString("order/$key", ordered)?.apply() }
                                                         }
                                                     }) { Text(label) }
                                                 }
