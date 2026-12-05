@@ -1,3 +1,44 @@
+# STEVORA Android — native client development
+
+> **STEVORA fork/workstream, documentation snapshot 2026-12-06.** This repository descends from the Home Assistant Android Companion project. The upstream Play Store links below are **not STEVORA downloads**.
+
+**Role:** Native Android client for the future STEVORA OS API. The OS is the source of truth for homes, rooms, devices, permissions, categories and available assistants. Existing HA OAuth/WebSocket behavior can be used as a temporary compatibility adapter; full native OS API migration and product acceptance are not implied by this README.
+
+## Branches & actual release state
+
+- `main` carries upstream Companion sources and existing STEVORA tooling; **do not infer the contents of a product APK from a `main` build alone**.
+- `feature/stevora-companion` is identified in the product gate as the existing STEVORA product line, with package ID `com.stevora.companion`; do not change app identity or signing keys without an explicit migration plan.
+- [Next-Gen Android PR #8](https://github.com/stefan1318/Ha_android/pull/8) and [Premium UI 2.0 PR #9](https://github.com/stefan1318/Ha_android/pull/9) are **open work in progress**, not production releases; #9 is stacked on #8. [Planning PR #7](https://github.com/stefan1318/Ha_android/pull/7) discusses the proposed Android 2.2.0 coordinated release.
+- Signed Android/Firebase delivery requires the original signing identity and explicit release verification. Debug builds and passing CI **do not equal a signed update**.
+
+## STEVORA documentation
+
+[Wiki home](docs/wiki/Home.md) · [Architecture & discovery](docs/wiki/Architecture.md) · [Build, testing & releases](docs/wiki/Build-and-Release.md) · [Security & troubleshooting](docs/wiki/Security-and-Troubleshooting.md).
+
+[STEVORA agent rules](STEVORA_AGENTS.md) · [Build workflows](.github/workflows/stevora-debug.yml) · [Full-release workflow](.github/workflows/stevora-full-release.yml) · [GitHub Actions](actions).
+
+The `docs/wiki` pages are versioned, **wiki-ready source pages**, not edits to GitHub's separate native Wiki.
+
+## Non-negotiable invariants
+
+- Multiple independent homes; no fixed URL, entity IDs, rooms, user names or hidden permissions.
+- Dynamic capability-driven cards, accurate offline and unavailable states, BG/EN and existing manual mappings.
+- Under the **newer OS policy of 2026-12-03/04**, a detected backlight is a nested capability on its verified physical parent device, not a standalone home tile; historical blanket prohibitions are superseded in the active OS specification. Runtime parity is subject to testing.
+- Native microphone/wake word and AI are available **only when implemented, authorized, configured and tested**.
+- Protect app package/signature/versionCode and in-place upgrades; do not install production-changing test builds on the assumption of compatibility.
+
+## Ecosystem
+
+[STEVORA OS](https://github.com/stefan1318/stevora-home-assistant-apps) · [STEVORA iOS (private)](https://github.com/stefan1318/stevora-ios-private) · [Owner-only Memory & Sync](https://github.com/stefan1318/stevora-memory-sync).
+
+**English:** This is the STEVORA Android development fork, not an official STEVORA Play Store release. Verify the selected branch, product ID, signed artifact and physical-device acceptance before distribution.
+
+---
+
+## Upstream Home Assistant README (reference only)
+
+The upstream information below describes **Home Assistant Companion**, including its stores, badges and contribution process. It is not evidence that STEVORA is available through those channels.
+
 # Home Assistant Companion for Android
 
 [![Build Status](https://github.com/home-assistant/android/actions/workflows/onPush.yml/badge.svg)](https://github.com/home-assistant/android/actions/workflows/onPush.yml)
