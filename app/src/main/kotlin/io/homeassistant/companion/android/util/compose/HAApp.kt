@@ -43,6 +43,8 @@ import io.homeassistant.companion.android.frontend.navigation.navigateToFrontend
 import io.homeassistant.companion.android.launch.HAStartDestinationRoute
 import io.homeassistant.companion.android.launch.PipReadiness
 import io.homeassistant.companion.android.settings.SettingsActivity
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** STEVORA owns the native application shell; onboarding stays upstream-compatible. */
 @Composable
@@ -61,7 +63,8 @@ internal fun HAApp(
     val bgLanguage = LocalConfiguration.current.locales[0].language == "bg"
     if (onHome) {
         androidx.compose.runtime.LaunchedEffect(Unit) {
-            if (StevoraWallPanelActivity.enabled(context)) context.startActivity(StevoraWallPanelActivity.intent(context))
+            val panelEnabled = withContext(Dispatchers.IO) { StevoraWallPanelActivity.enabled(context) }
+            if (panelEnabled) context.startActivity(StevoraWallPanelActivity.intent(context))
         }
         val dependencies = androidx.compose.runtime.remember(context) {
             dagger.hilt.android.EntryPointAccessors.fromApplication(
