@@ -1,6 +1,8 @@
 package io.homeassistant.companion.android.util.compose
 
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.NavigationBar
@@ -8,6 +10,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
@@ -16,7 +20,6 @@ import androidx.compose.material3.SnackbarResult.ActionPerformed
 import androidx.compose.material3.Text
 import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.draw.alpha
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.platform.LocalConfiguration
 import io.homeassistant.companion.android.stevora.StevoraHomeOverview
 import io.homeassistant.companion.android.stevora.StevoraLivePanel
@@ -60,7 +63,9 @@ internal fun HAApp(
     val entry by navController.currentBackStackEntryAsState()
     val onHome = entry?.destination?.hasRoute<FrontendRoute>() == true
     var section by remember { mutableStateOf("home") }
-    val bgLanguage = LocalConfiguration.current.locales[0].language == "bg"
+    val configuration = LocalConfiguration.current
+    val bgLanguage = configuration.locales[0].language == "bg"
+    val showNavigationRail = onHome && configuration.screenWidthDp >= 720
     if (onHome) {
         androidx.compose.runtime.LaunchedEffect(Unit) {
             val panelEnabled = withContext(Dispatchers.IO) { StevoraWallPanelActivity.enabled(context) }
@@ -105,7 +110,7 @@ internal fun HAApp(
         containerColor = Color(0xFF08131F),
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         bottomBar = {
-            if (onHome) {
+            if (onHome && !showNavigationRail) {
                 NavigationBar(containerColor = Color(0xFF122437), contentColor = Color(0xFFF4FAFF)) {
                     tabs.forEach { (key, glyph, label) ->
                         NavigationBarItem(
@@ -120,41 +125,59 @@ internal fun HAApp(
         },
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
     ) { padding ->
-        Box(Modifier.fillMaxSize().padding(padding)) {
-            // Keep the NavHost composed while entering or leaving the native STEVORA shell.
-            // Removing it on FrontendRoute destroys the navigation graph during onboarding.
-            Box(Modifier.fillMaxSize().alpha(if (onHome) 0f else 1f)) {
-                HANavHost(
-                    navController = navController,
-                    startDestination = startDestination,
-                    onRequestFullscreen = onRequestFullscreen,
-                    onPipReadinessChanged = onPipReadinessChanged,
-                    onShowSnackbar = { message, action ->
-                        snackbarHostState.showSnackbar(message, action, duration = SnackbarDuration.Short) == ActionPerformed
-                    },
-                )
+        Row(Modifier.fillMaxSize().padding(padding)) {
+            if (showNavigationRail) {
+                NavigationRail(
+                    modifier = Modifier.fillMaxHeight(),
+                    containerColor = Color(0xFF122437),
+                    contentColor = Color(0xFFF4FAFF),
+                ) {
+                    tabs.forEach { (key, glyph, label) ->
+                        NavigationRailItem(
+                            selected = section == key,
+                            onClick = { section = key },
+                            icon = { Text(glyph) },
+                            label = { Text(label, maxLines = 1) },
+                        )
+                    }
+                }
             }
-            if (onHome) {
-                when (section) {
-                    "home" -> StevoraHomeOverview(
-                        onRooms = { section = "rooms" },
-                        onAi = { section = "ai" },
-                        onSystem = { section = "system" },
+            Box(Modifier.weight(1f).fillMaxHeight()) {
+                // Keep the NavHost composed while entering or leaving the native STEVORA shell.
+                // Removing it on FrontendRoute destroys the navigation graph during onboarding.
+                Box(Modifier.fillMaxSize().alpha(if (onHome) 0f else 1f)) {
+                    HANavHost(
+                        navController = navController,
+                        startDestination = startDestination,
+                        onRequestFullscreen = onRequestFullscreen,
+                        onPipReadinessChanged = onPipReadinessChanged,
+                        onShowSnackbar = { message, action ->
+                            snackbarHostState.showSnackbar(message, action, duration = SnackbarDuration.Short) == ActionPerformed
+                        },
                     )
-                    "rooms" -> StevoraLivePanel()
-                    "ai" -> StevoraAiHome(
-                        onStartConversation = { id, pipeline -> context.startActivity(AssistActivity.newInstance(context, id, pipeline)) },
-                        onConfigurePipeline = { context.startActivity(AssistActivity.newInstance(context)) },
-                        onBack = { section = "home" },
-                    )
-                    "system" -> StevoraSystemHome(onBack = { section = "home" })
-                    "settings" -> StevoraSettingsHome(
-                        onServerSettings = { context.startActivity(SettingsActivity.newInstance(context)) },
-                        onVoiceSettings = { context.startActivity(SettingsActivity.newInstance(context, SettingsActivity.Deeplink.AssistSettings)) },
-                        onSystemSettings = { context.startActivity(SettingsActivity.newInstance(context)) },
-                        onWallPanel = { context.startActivity(StevoraWallPanelActivity.intent(context)) },
-                        onBack = { section = "home" },
-                    )
+                }
+                if (onHome) {
+                    when (section) {
+                        "home" -> StevoraHomeOverview(
+                            onRooms = { section = "rooms" },
+                            onAi = { section = "ai" },
+                            onSystem = { section = "system" },
+                        )
+                        "rooms" -> StevoraLivePanel()
+                        "ai" -> StevoraAiHome(
+                            onStartConversation = { id, pipeline -> context.startActivity(AssistActivity.newInstance(context, id, pipeline)) },
+                            onConfigurePipeline = { context.startActivity(AssistActivity.newInstance(context)) },
+                            onBack = { section = "home" },
+                        )
+                        "system" -> StevoraSystemHome(onBack = { section = "home" })
+                        "settings" -> StevoraSettingsHome(
+                            onServerSettings = { context.startActivity(SettingsActivity.newInstance(context)) },
+                            onVoiceSettings = { context.startActivity(SettingsActivity.newInstance(context, SettingsActivity.Deeplink.AssistSettings)) },
+                            onSystemSettings = { context.startActivity(SettingsActivity.newInstance(context)) },
+                            onWallPanel = { context.startActivity(StevoraWallPanelActivity.intent(context)) },
+                            onBack = { section = "home" },
+                        )
+                    }
                 }
             }
         }
