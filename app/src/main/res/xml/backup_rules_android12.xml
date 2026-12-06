@@ -4,10 +4,14 @@
         <include domain="database" path="." />
         <include domain="sharedpref" path="." />
         <exclude domain="sharedpref" path="session_0.xml" />
+        <exclude domain="file" path="stevora/panel-voice/" />
+        <exclude domain="file" path="stevora/voice-samples/" />
     </cloud-backup>
     <device-transfer>
         <include domain="database" path="." />
         <include domain="sharedpref" path="." />
         <exclude domain="sharedpref" path="session_0.xml" />
+        <exclude domain="file" path="stevora/panel-voice/" />
+        <exclude domain="file" path="stevora/voice-samples/" />
     </device-transfer>
 </data-extraction-rules>
