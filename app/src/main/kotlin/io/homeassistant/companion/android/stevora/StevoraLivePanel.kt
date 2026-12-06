@@ -42,9 +42,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -798,456 +796,457 @@ internal fun StevoraLivePanel(
                                         }
                                     }
                                     if (expanded) {
-                                        val wideClimate = entity.domain == "climate" && LocalConfiguration.current.screenWidthDp >= 720
-                                        AlertDialog(
-                                            onDismissRequest = { expanded = false },
-                                            modifier = if (wideClimate) Modifier.widthIn(max = 760.dp).fillMaxWidth(.94f) else Modifier,
-                                            properties = DialogProperties(usePlatformDefaultWidth = !wideClimate),
-                                            title = { Text(listOfNotNull(controlName, roomNames[control.room]).joinToString(" · ")) },
-                                            confirmButton = {
-                                                TextButton(onClick = { expanded = false }) {
-                                                    Text(localized(bgLanguage, "Затвори", "Close"))
+                                        val isClimate = entity.domain == "climate"
+                                        val wideClimate = isClimate && LocalConfiguration.current.screenWidthDp >= 720
+                                        val title = listOfNotNull(controlName, roomNames[control.room]).joinToString(" · ")
+                                        val dismiss = { expanded = false }
+                                        val canManage = wallPanel == null && liveConnected && administratorScope != null &&
+                                            administratorScope == activeServerId
+                                        val openSettings = {
+                                            expanded = false
+                                            settingsOpen = true
+                                        }
+                                        val climateSettings: (() -> Unit)? = when {
+                                            canManage -> openSettings
+                                            wallPanel != null && childIds.isNotEmpty() && !deviceSettingsAuthorized &&
+                                                authorizeDeviceSettings != null -> {
+                                                { authorizeDeviceSettings.invoke { deviceSettingsAuthorized = true } }
+                                            }
+                                            else -> null
+                                        }
+                                        val body: @Composable () -> Unit = {
+                                            Column(
+                                                Modifier.verticalScroll(rememberScrollState()),
+                                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                                            ) {
+                                                if (!isClimate) Text(reading)
+                                                if (!isClimate && canManage) {
+                                                    OutlinedButton(onClick = openSettings) {
+                                                        Text(localized(bgLanguage, "Настройки на устройството", "Device settings"))
+                                                    }
                                                 }
-                                            },
-                                            text = {
-                                                Column(
-                                                    Modifier.verticalScroll(rememberScrollState()),
-                                                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                                                ) {
-                                                    Text(reading)
-                                                    if (wallPanel == null && liveConnected && administratorScope != null &&
-                                                        administratorScope == activeServerId
-                                                    ) {
-                                                        OutlinedButton(onClick = {
-                                                            expanded = false
-                                                            settingsOpen = true
-                                                        }) {
-                                                            Text(localized(bgLanguage, "Настройки на устройството", "Device settings"))
-                                                        }
+                                                if (!isClimate && childIds.isNotEmpty() && wallPanel != null && !deviceSettingsAuthorized) {
+                                                    OutlinedButton(onClick = {
+                                                        authorizeDeviceSettings?.invoke { deviceSettingsAuthorized = true }
+                                                    }, enabled = authorizeDeviceSettings != null) {
+                                                        Text(localized(bgLanguage, "Настройки на устройството · ПИН", "Device settings · PIN"))
                                                     }
-                                                    if (childIds.isNotEmpty() && wallPanel != null && !deviceSettingsAuthorized) {
-                                                        OutlinedButton(onClick = {
-                                                            authorizeDeviceSettings?.invoke { deviceSettingsAuthorized = true }
-                                                        }, enabled = authorizeDeviceSettings != null) {
-                                                            Text(localized(bgLanguage, "Настройки на устройството · ПИН", "Device settings · PIN"))
-                                                        }
+                                                }
+                                                if (childIds.isNotEmpty() && (wallPanel == null || deviceSettingsAuthorized)) {
+                                                    var showBacklights by remember(control.id) { mutableStateOf(false) }
+                                                    OutlinedButton(onClick = { showBacklights = !showBacklights }) {
+                                                        Text(localized(bgLanguage, "Разширени подсветки", "Advanced backlights"))
                                                     }
-                                                    if (childIds.isNotEmpty() && (wallPanel == null || deviceSettingsAuthorized)) {
-                                                        var showBacklights by remember(control.id) { mutableStateOf(false) }
-                                                        OutlinedButton(onClick = { showBacklights = !showBacklights }) {
-                                                            Text(localized(bgLanguage, "Разширени подсветки", "Advanced backlights"))
-                                                        }
-                                                        if (showBacklights) {
-                                                            for (childId in childIds) {
-                                                                val child = entities.firstOrNull { it.entityId == childId } ?: continue
-                                                                Text(backlightNames[childId] ?: localized(bgLanguage, "Подсветка", "Backlight"))
-                                                                Text(stevoraDeviceReading(child, bgLanguage))
-                                                                adaptiveActions?.get(childId).orEmpty().filter {
-                                                                    it.confirmationRequired
-                                                                }.forEach { action ->
-                                                                    androidx.compose.runtime.key(childId, action.id) {
-                                                                        StevoraAdaptiveActionControl(
-                                                                            action,
-                                                                            bgLanguage,
-                                                                            enabled = liveConnected && busy == null &&
-                                                                                child.state !in setOf("unavailable", "unknown"),
-                                                                        ) { parameters, confirmed ->
-                                                                            executeAdaptive(
-                                                                                activeServerId, child, action, parameters,
-                                                                                confirmed, advancedParent = control.id,
-                                                                            )
-                                                                        }
-                                                                    }
-                                                                }
-                                                            }
-                                                        }
-                                                    }
-                                                    val historyUnit = stevoraEnergyReading("0", energyUnit)?.unit
-                                                    if (historyUnit != null) {
-                                                        val historyServer = activeServerId
-                                                        androidx.compose.runtime.key(
-                                                            historyServer,
-                                                            activeInstallationId,
-                                                            entity.entityId,
-                                                            historyUnit,
-                                                        ) {
-                                                            StevoraEnergyHistory(historyUnit, liveConnected, bgLanguage) { start, end ->
-                                                                if (historyServer == null || manager.getServer()?.id != historyServer) {
-                                                                    null
-                                                                } else {
-                                                                    val history = manager.webSocketRepository(historyServer)
-                                                                        .getStevoraEnergyHistory(start, end, entity.entityId)
-                                                                    if (manager.getServer()?.id == historyServer) {
-                                                                        history?.get(entity.entityId) as? kotlinx.serialization.json.JsonArray
-                                                                            ?: history?.let { kotlinx.serialization.json.JsonArray(emptyList()) }
-                                                                    } else {
-                                                                        null
-                                                                    }
-                                                                }
-                                                            }
-                                                        }
-                                                    }
-                                                    val available =
-                                                        entity.state != "unavailable" && entity.state != "unknown"
-                                                    if (!isEnergy && wallPanel == null && available && liveConnected && entity.domain != "climate") {
-                                                        StevoraDeviceOptions(entity, control.actions, bgLanguage) {
-                                                                service,
-                                                                fields,
-                                                            ->
-                                                            execute(entity, service, fields)
-                                                        }
-                                                    }
-                                                    val catalog = adaptiveActions
-                                                    val climateActions = catalog?.get(entity.entityId).orEmpty()
-                                                    if (entity.domain == "climate") {
-                                                        StevoraClimateDetail(
-                                                            entity, temperatureUnit, bgLanguage, wideClimate,
-                                                            enabled = available && liveConnected && busy == null &&
-                                                                entity.entityId in activeControlIds,
-                                                            catalog = climateActions.takeIf { catalog != null || wallPanel != null },
-                                                            legacy = control.actions.toSet(),
-                                                        ) { key, parameters, confirmed ->
-                                                            if (catalog == null && wallPanel == null) {
-                                                                execute(entity, if (key == "temperature") "set_temperature" else "set_$key", parameters)
-                                                            } else {
-                                                                val action = climateActions.firstOrNull { it.id == key && stevoraClimateDialOwns(entity, it) }
-                                                                    ?: return@StevoraClimateDetail
-                                                                executeAdaptive(activeServerId, entity, action, parameters, confirmed)
-                                                            }
-                                                        }
-                                                    }
-                                                    if (available && liveConnected && catalog != null) {
-                                                        val target = activeServerId
-                                                        val canAct = busy == null && entity.entityId in activeControlIds
-                                                        val actions = catalog[entity.entityId].orEmpty()
-                                                        val on = stevoraPowerState(entity.domain, entity.state)
-                                                        val power = on?.let { active ->
-                                                            actions.firstOrNull {
-                                                                it.id == (if (active) "turn_off" else "turn_on") && it.parameters.isEmpty()
-                                                            }
-                                                        }
-                                                        val detailActions = if (isEnergy || wallPanel != null ||
-                                                            entity.domain in setOf("media_player", "cover", "climate")
-                                                        ) {
-                                                            actions.filter {
-                                                                val separatePower = power == null || it == power || it.parameters.isNotEmpty() ||
-                                                                    it.id !in setOf("turn_on", "turn_off", "toggle")
-                                                                separatePower && (entity.domain != "climate" ||
-                                                                    !stevoraClimateDialOwns(entity, it))
-                                                            }
-                                                        } else {
-                                                            listOfNotNull(power)
-                                                        }
-                                                        detailActions.forEach { action ->
-                                                            androidx.compose.runtime.key(
-                                                                target,
-                                                                entity.entityId,
-                                                                action.id,
-                                                            ) {
-                                                                StevoraAdaptiveActionControl(
-                                                                    action,
-                                                                    bgLanguage,
-                                                                    canAct,
-                                                                    powerOn = on,
-                                                                    reported = action.parameters.keys.mapNotNull { key ->
-                                                                        val value = when (key) {
-                                                                            "brightness_pct" -> (entity.attributes["brightness"] as? Number)
-                                                                                ?.let { (it.toDouble() * 100 / 255).toInt() }
-                                                                            "position" -> entity.attributes["current_position"]
-                                                                            "hvac_mode" -> entity.state
-                                                                            else -> entity.attributes[key]
-                                                                        }
-                                                                        value?.toString()?.let { key to it }
-                                                                    }.toMap(),
-                                                                ) {
-                                                                        parameters,
-                                                                        confirmed,
-                                                                    ->
-                                                                    executeAdaptive(
-                                                                        target,
-                                                                        entity,
+                                                    if (showBacklights) {
+                                                        for (childId in childIds) {
+                                                            val child = entities.firstOrNull { it.entityId == childId } ?: continue
+                                                            Text(backlightNames[childId] ?: localized(bgLanguage, "Подсветка", "Backlight"))
+                                                            Text(stevoraDeviceReading(child, bgLanguage))
+                                                            adaptiveActions?.get(childId).orEmpty().filter {
+                                                                it.confirmationRequired
+                                                            }.forEach { action ->
+                                                                androidx.compose.runtime.key(childId, action.id) {
+                                                                    StevoraAdaptiveActionControl(
                                                                         action,
-                                                                        parameters,
-                                                                        confirmed,
-                                                                    )
+                                                                        bgLanguage,
+                                                                        enabled = liveConnected && busy == null &&
+                                                                            child.state !in setOf("unavailable", "unknown"),
+                                                                    ) { parameters, confirmed ->
+                                                                        executeAdaptive(
+                                                                            activeServerId, child, action, parameters,
+                                                                            confirmed, advancedParent = control.id,
+                                                                        )
+                                                                    }
                                                                 }
                                                             }
                                                         }
                                                     }
-                                                    if (isEnergy || wallPanel != null || control.actions.isEmpty() || !available ||
-                                                        !liveConnected || entity.domain == "climate" ||
-                                                        (catalog != null && entity.domain in setOf("media_player", "cover"))
+                                                }
+                                                val historyUnit = stevoraEnergyReading("0", energyUnit)?.unit
+                                                if (historyUnit != null) {
+                                                    val historyServer = activeServerId
+                                                    androidx.compose.runtime.key(
+                                                        historyServer,
+                                                        activeInstallationId,
+                                                        entity.entityId,
+                                                        historyUnit,
                                                     ) {
-                                                        // Live data and supported catalog controls are already presented above.
-                                                    } else if (entity.domain == "media_player") {
-                                                        if ("play_pause" in control.actions) {
-                                                            OutlinedButton(onClick = {
-                                                                execute(entity, "media_play_pause")
-                                                            }) {
+                                                        StevoraEnergyHistory(historyUnit, liveConnected, bgLanguage) { start, end ->
+                                                            if (historyServer == null || manager.getServer()?.id != historyServer) {
+                                                                null
+                                                            } else {
+                                                                val history = manager.webSocketRepository(historyServer)
+                                                                    .getStevoraEnergyHistory(start, end, entity.entityId)
+                                                                if (manager.getServer()?.id == historyServer) {
+                                                                    history?.get(entity.entityId) as? kotlinx.serialization.json.JsonArray
+                                                                        ?: history?.let { kotlinx.serialization.json.JsonArray(emptyList()) }
+                                                                } else {
+                                                                    null
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                                val available =
+                                                    entity.state != "unavailable" && entity.state != "unknown"
+                                                if (!isEnergy && wallPanel == null && available && liveConnected && entity.domain != "climate") {
+                                                    StevoraDeviceOptions(entity, control.actions, bgLanguage) {
+                                                            service,
+                                                            fields,
+                                                        ->
+                                                        execute(entity, service, fields)
+                                                    }
+                                                }
+                                                val catalog = adaptiveActions
+                                                val climateActions = catalog?.get(entity.entityId).orEmpty()
+                                                if (entity.domain == "climate") {
+                                                    StevoraClimateDetail(
+                                                        entity, temperatureUnit, bgLanguage, wideClimate,
+                                                        enabled = available && liveConnected && busy == null &&
+                                                            entity.entityId in activeControlIds,
+                                                        catalog = climateActions.takeIf { catalog != null || wallPanel != null },
+                                                        legacy = control.actions.toSet(),
+                                                    ) { key, parameters, confirmed ->
+                                                        if (catalog == null && wallPanel == null) {
+                                                            execute(entity, if (key == "temperature") "set_temperature" else "set_$key", parameters)
+                                                        } else {
+                                                            val action = climateActions.firstOrNull { it.id == key && stevoraClimateDialOwns(entity, it) }
+                                                                ?: return@StevoraClimateDetail
+                                                            executeAdaptive(activeServerId, entity, action, parameters, confirmed)
+                                                        }
+                                                    }
+                                                }
+                                                if (available && liveConnected && catalog != null) {
+                                                    val target = activeServerId
+                                                    val canAct = busy == null && entity.entityId in activeControlIds
+                                                    val actions = catalog[entity.entityId].orEmpty()
+                                                    val on = stevoraPowerState(entity.domain, entity.state)
+                                                    val power = on?.let { active ->
+                                                        actions.firstOrNull {
+                                                            it.id == (if (active) "turn_off" else "turn_on") && it.parameters.isEmpty()
+                                                        }
+                                                    }
+                                                    val detailActions = if (isEnergy || wallPanel != null ||
+                                                        entity.domain in setOf("media_player", "cover", "climate")
+                                                    ) {
+                                                        actions.filter {
+                                                            val separatePower = power == null || it == power || it.parameters.isNotEmpty() ||
+                                                                it.id !in setOf("turn_on", "turn_off", "toggle")
+                                                            separatePower && (entity.domain != "climate" ||
+                                                                !stevoraClimateDialOwns(entity, it))
+                                                        }
+                                                    } else {
+                                                        listOfNotNull(power)
+                                                    }
+                                                    detailActions.forEach { action ->
+                                                        androidx.compose.runtime.key(
+                                                            target,
+                                                            entity.entityId,
+                                                            action.id,
+                                                        ) {
+                                                            StevoraAdaptiveActionControl(
+                                                                action,
+                                                                bgLanguage,
+                                                                canAct,
+                                                                powerOn = on,
+                                                                reported = action.parameters.keys.mapNotNull { key ->
+                                                                    val value = when (key) {
+                                                                        "brightness_pct" -> (entity.attributes["brightness"] as? Number)
+                                                                            ?.let { (it.toDouble() * 100 / 255).toInt() }
+                                                                        "position" -> entity.attributes["current_position"]
+                                                                        "hvac_mode" -> entity.state
+                                                                        else -> entity.attributes[key]
+                                                                    }
+                                                                    value?.toString()?.let { key to it }
+                                                                }.toMap(),
+                                                            ) {
+                                                                    parameters,
+                                                                    confirmed,
+                                                                ->
+                                                                executeAdaptive(
+                                                                    target,
+                                                                    entity,
+                                                                    action,
+                                                                    parameters,
+                                                                    confirmed,
+                                                                )
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                                if (isEnergy || wallPanel != null || control.actions.isEmpty() || !available ||
+                                                    !liveConnected || entity.domain == "climate" ||
+                                                    (catalog != null && entity.domain in setOf("media_player", "cover"))
+                                                ) {
+                                                    // Live data and supported catalog controls are already presented above.
+                                                } else if (entity.domain == "media_player") {
+                                                    if ("play_pause" in control.actions) {
+                                                        OutlinedButton(onClick = {
+                                                            execute(entity, "media_play_pause")
+                                                        }) {
+                                                            Text(
+                                                                localized(
+                                                                    bgLanguage,
+                                                                    "Пусни / пауза",
+                                                                    "Play / pause",
+                                                                ),
+                                                            )
+                                                        }
+                                                    }
+                                                    val volume = (entity.attributes["volume_level"] as? Number)?.toFloat()
+                                                    if ("volume" in control.actions && volume != null) {
+                                                        var level by remember(entity.entityId, volume) {
+                                                            mutableStateOf(volume.coerceIn(0f, 1f))
+                                                        }
+                                                        Text(
+                                                            localized(bgLanguage, "Сила на звука", "Volume"),
+                                                            color = secondary,
+                                                        )
+                                                        Slider(value = level, colors = stevoraControlSliderColors(), onValueChange = {
+                                                            level = it
+                                                        }, onValueChangeFinished = {
+                                                            execute(
+                                                                entity,
+                                                                "volume_set",
+                                                                mapOf(
+                                                                    "volume_level" to level,
+                                                                ),
+                                                            )
+                                                        })
+                                                    }
+                                                } else if (entity.domain == "cover") {
+                                                    listOf("open", "stop", "close").filter {
+                                                        it in control.actions
+                                                    }.forEach { action ->
+                                                        OutlinedButton(onClick = {
+                                                            execute(entity, action + "_cover")
+                                                        }) {
+                                                            Text(
+                                                                when (action) {
+                                                                    "open" -> localized(
+                                                                        bgLanguage,
+                                                                        "Отвори",
+                                                                        "Open",
+                                                                    )
+                                                                    "close" -> localized(
+                                                                        bgLanguage,
+                                                                        "Затвори",
+                                                                        "Close",
+                                                                    )
+                                                                    else -> localized(bgLanguage, "Спри", "Stop")
+                                                                },
+                                                            )
+                                                        }
+                                                    }
+                                                } else if (entity.domain == "light" ||
+                                                    entity.domain == "fan" ||
+                                                    entity.domain == "switch"
+                                                ) {
+                                                    if (adaptiveActions == null && "toggle" in control.actions &&
+                                                        entity.state in setOf("on", "off")
+                                                    ) {
+                                                        val on = entity.state == "on"
+                                                        StevoraPowerSwitch(
+                                                            on = on,
+                                                            label = if (on) localized(bgLanguage, "Изключи", "Turn off")
+                                                                else localized(bgLanguage, "Включи", "Turn on"),
+                                                            enabled = busy == null,
+                                                            bg = bgLanguage,
+                                                            onClick = { execute(entity, if (on) "turn_off" else "turn_on") },
+                                                        )
+                                                    }
+                                                    val colorModes = (entity.attributes["supported_color_modes"] as? List<*>)
+                                                        ?.filterIsInstance<String>().orEmpty()
+                                                    val hasRgb = colorModes.any {
+                                                        it in setOf("rgb", "rgbw", "rgbww", "hs", "xy")
+                                                    }
+                                                    if (entity.domain == "light" &&
+                                                        (
+                                                            "brightness" in control.actions ||
+                                                                (hasRgb && "color" in control.actions)
+                                                            )
+                                                    ) {
+                                                        val brightness = (entity.attributes["brightness"] as? Number)?.toInt()
+                                                        val percent = ((brightness ?: 255) * 100f / 255f).roundToInt().coerceIn(
+                                                            1,
+                                                            100,
+                                                        )
+                                                        var brightnessPercent by remember(
+                                                            entity.entityId,
+                                                            percent,
+                                                        ) {
+                                                            mutableStateOf(percent.toFloat())
+                                                        }
+                                                        val animatedBrightness by animateFloatAsState(
+                                                            targetValue = brightnessPercent,
+                                                            animationSpec = tween(260),
+                                                            label = "stevora-led-brightness",
+                                                        )
+                                                        val rgb = (entity.attributes["rgb_color"] as? List<*>)
+                                                            ?.mapNotNull { (it as? Number)?.toInt() }
+                                                        val stripColor = if (rgb != null && rgb.size >= 3) {
+                                                            Color(
+                                                                rgb[0].coerceIn(0, 255),
+                                                                rgb[1].coerceIn(0, 255),
+                                                                rgb[2].coerceIn(0, 255),
+                                                            )
+                                                        } else {
+                                                            Color.White
+                                                        }
+                                                        val animatedStripColor by animateColorAsState(
+                                                            targetValue = if (entity.state ==
+                                                                "on"
+                                                            ) {
+                                                                stripColor
+                                                            } else {
+                                                                StevoraDesign.border
+                                                            },
+                                                            animationSpec = tween(450),
+                                                            label = "stevora-led-color",
+                                                        )
+                                                        Row(
+                                                            modifier = Modifier.fillMaxWidth(),
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                                        ) {
+                                                            Box(
+                                                                Modifier.size(38.dp).clip(RoundedCornerShape(12.dp))
+                                                                    .background(animatedStripColor),
+                                                            )
+                                                            Column {
+                                                                Text(
+                                                                    localized(bgLanguage, "LED ЦВЯТ", "LED COLOR"),
+                                                                    color = secondary,
+                                                                    fontSize = 11.sp,
+                                                                )
+                                                                Text(
+                                                                    if (entity.state == "on") {
+                                                                        localized(bgLanguage, "Активна", "Active")
+                                                                    } else {
+                                                                        localized(bgLanguage, "Изключена", "Off")
+                                                                    },
+                                                                    color = white,
+                                                                )
+                                                            }
+                                                        }
+                                                        if (available) {
+                                                            if ("brightness" in control.actions) {
+                                                                Text(
+                                                                    localized(bgLanguage, "Яркост", "Brightness") +
+                                                                        ": " + animatedBrightness.roundToInt() + "%",
+                                                                    color = white,
+                                                                )
+                                                                Slider(
+                                                                    value = brightnessPercent,
+                                                                    colors = stevoraControlSliderColors(),
+                                                                    valueRange = 1f..100f,
+                                                                    onValueChange = { brightnessPercent = it },
+                                                                    onValueChangeFinished = {
+                                                                        execute(
+                                                                            entity,
+                                                                            "turn_on",
+                                                                            mapOf(
+                                                                                "brightness" to
+                                                                                    (brightnessPercent * 255f / 100f).roundToInt(),
+                                                                            ),
+                                                                        )
+                                                                    },
+                                                                    enabled = busy != entity.entityId,
+                                                                )
+                                                            }
+                                                            if (hasRgb && "color" in control.actions) {
                                                                 Text(
                                                                     localized(
                                                                         bgLanguage,
-                                                                        "Пусни / пауза",
-                                                                        "Play / pause",
+                                                                        "ЦВЕТОВИ СЦЕНИ",
+                                                                        "COLOR PRESETS",
                                                                     ),
+                                                                    color = secondary,
+                                                                    fontSize = 11.sp,
                                                                 )
-                                                            }
-                                                        }
-                                                        val volume = (entity.attributes["volume_level"] as? Number)?.toFloat()
-                                                        if ("volume" in control.actions && volume != null) {
-                                                            var level by remember(entity.entityId, volume) {
-                                                                mutableStateOf(volume.coerceIn(0f, 1f))
-                                                            }
-                                                            Text(
-                                                                localized(bgLanguage, "Сила на звука", "Volume"),
-                                                                color = secondary,
-                                                            )
-                                                            Slider(value = level, colors = stevoraControlSliderColors(), onValueChange = {
-                                                                level = it
-                                                            }, onValueChangeFinished = {
-                                                                execute(
-                                                                    entity,
-                                                                    "volume_set",
-                                                                    mapOf(
-                                                                        "volume_level" to level,
+                                                                Row(
+                                                                    modifier = Modifier.fillMaxWidth().horizontalScroll(
+                                                                        rememberScrollState(),
                                                                     ),
-                                                                )
-                                                            })
-                                                        }
-                                                    } else if (entity.domain == "cover") {
-                                                        listOf("open", "stop", "close").filter {
-                                                            it in control.actions
-                                                        }.forEach { action ->
-                                                            OutlinedButton(onClick = {
-                                                                execute(entity, action + "_cover")
-                                                            }) {
-                                                                Text(
-                                                                    when (action) {
-                                                                        "open" -> localized(
-                                                                            bgLanguage,
-                                                                            "Отвори",
-                                                                            "Open",
-                                                                        )
-                                                                        "close" -> localized(
-                                                                            bgLanguage,
-                                                                            "Затвори",
-                                                                            "Close",
-                                                                        )
-                                                                        else -> localized(bgLanguage, "Спри", "Stop")
-                                                                    },
-                                                                )
-                                                            }
-                                                        }
-                                                    } else if (entity.domain == "light" ||
-                                                        entity.domain == "fan" ||
-                                                        entity.domain == "switch"
-                                                    ) {
-                                                        if (adaptiveActions == null && "toggle" in control.actions &&
-                                                            entity.state in setOf("on", "off")
-                                                        ) {
-                                                            val on = entity.state == "on"
-                                                            StevoraPowerSwitch(
-                                                                on = on,
-                                                                label = if (on) localized(bgLanguage, "Изключи", "Turn off")
-                                                                    else localized(bgLanguage, "Включи", "Turn on"),
-                                                                enabled = busy == null,
-                                                                bg = bgLanguage,
-                                                                onClick = { execute(entity, if (on) "turn_off" else "turn_on") },
-                                                            )
-                                                        }
-                                                        val colorModes = (entity.attributes["supported_color_modes"] as? List<*>)
-                                                            ?.filterIsInstance<String>().orEmpty()
-                                                        val hasRgb = colorModes.any {
-                                                            it in setOf("rgb", "rgbw", "rgbww", "hs", "xy")
-                                                        }
-                                                        if (entity.domain == "light" &&
-                                                            (
-                                                                "brightness" in control.actions ||
-                                                                    (hasRgb && "color" in control.actions)
-                                                                )
-                                                        ) {
-                                                            val brightness = (entity.attributes["brightness"] as? Number)?.toInt()
-                                                            val percent = ((brightness ?: 255) * 100f / 255f).roundToInt().coerceIn(
-                                                                1,
-                                                                100,
-                                                            )
-                                                            var brightnessPercent by remember(
-                                                                entity.entityId,
-                                                                percent,
-                                                            ) {
-                                                                mutableStateOf(percent.toFloat())
-                                                            }
-                                                            val animatedBrightness by animateFloatAsState(
-                                                                targetValue = brightnessPercent,
-                                                                animationSpec = tween(260),
-                                                                label = "stevora-led-brightness",
-                                                            )
-                                                            val rgb = (entity.attributes["rgb_color"] as? List<*>)
-                                                                ?.mapNotNull { (it as? Number)?.toInt() }
-                                                            val stripColor = if (rgb != null && rgb.size >= 3) {
-                                                                Color(
-                                                                    rgb[0].coerceIn(0, 255),
-                                                                    rgb[1].coerceIn(0, 255),
-                                                                    rgb[2].coerceIn(0, 255),
-                                                                )
-                                                            } else {
-                                                                Color.White
-                                                            }
-                                                            val animatedStripColor by animateColorAsState(
-                                                                targetValue = if (entity.state ==
-                                                                    "on"
+                                                                    horizontalArrangement = Arrangement.spacedBy(
+                                                                        10.dp,
+                                                                    ),
                                                                 ) {
-                                                                    stripColor
-                                                                } else {
-                                                                    StevoraDesign.border
-                                                                },
-                                                                animationSpec = tween(450),
-                                                                label = "stevora-led-color",
-                                                            )
-                                                            Row(
-                                                                modifier = Modifier.fillMaxWidth(),
-                                                                verticalAlignment = Alignment.CenterVertically,
-                                                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                                            ) {
-                                                                Box(
-                                                                    Modifier.size(38.dp).clip(RoundedCornerShape(12.dp))
-                                                                        .background(animatedStripColor),
-                                                                )
-                                                                Column {
-                                                                    Text(
-                                                                        localized(bgLanguage, "LED ЦВЯТ", "LED COLOR"),
-                                                                        color = secondary,
-                                                                        fontSize = 11.sp,
-                                                                    )
-                                                                    Text(
-                                                                        if (entity.state == "on") {
-                                                                            localized(bgLanguage, "Активна", "Active")
-                                                                        } else {
-                                                                            localized(bgLanguage, "Изключена", "Off")
-                                                                        },
-                                                                        color = white,
-                                                                    )
-                                                                }
-                                                            }
-                                                            if (available) {
-                                                                if ("brightness" in control.actions) {
-                                                                    Text(
-                                                                        localized(bgLanguage, "Яркост", "Brightness") +
-                                                                            ": " + animatedBrightness.roundToInt() + "%",
-                                                                        color = white,
-                                                                    )
-                                                                    Slider(
-                                                                        value = brightnessPercent,
-                                                                        colors = stevoraControlSliderColors(),
-                                                                        valueRange = 1f..100f,
-                                                                        onValueChange = { brightnessPercent = it },
-                                                                        onValueChangeFinished = {
-                                                                            execute(
-                                                                                entity,
-                                                                                "turn_on",
-                                                                                mapOf(
-                                                                                    "brightness" to
-                                                                                        (brightnessPercent * 255f / 100f).roundToInt(),
-                                                                                ),
-                                                                            )
-                                                                        },
-                                                                        enabled = busy != entity.entityId,
-                                                                    )
-                                                                }
-                                                                if (hasRgb && "color" in control.actions) {
-                                                                    Text(
-                                                                        localized(
-                                                                            bgLanguage,
-                                                                            "ЦВЕТОВИ СЦЕНИ",
-                                                                            "COLOR PRESETS",
+                                                                    listOf(
+                                                                        Triple(
+                                                                            "Бяло",
+                                                                            "White",
+                                                                            listOf(255, 255, 255),
                                                                         ),
-                                                                        color = secondary,
-                                                                        fontSize = 11.sp,
-                                                                    )
-                                                                    Row(
-                                                                        modifier = Modifier.fillMaxWidth().horizontalScroll(
-                                                                            rememberScrollState(),
+                                                                        Triple(
+                                                                            "Топло",
+                                                                            "Warm",
+                                                                            listOf(255, 190, 110),
                                                                         ),
-                                                                        horizontalArrangement = Arrangement.spacedBy(
-                                                                            10.dp,
+                                                                        Triple(
+                                                                            "Розово",
+                                                                            "Pink",
+                                                                            listOf(255, 80, 160),
                                                                         ),
-                                                                    ) {
-                                                                        listOf(
-                                                                            Triple(
-                                                                                "Бяло",
-                                                                                "White",
-                                                                                listOf(255, 255, 255),
+                                                                        Triple("Червено", "Red", listOf(255, 0, 0)),
+                                                                        Triple(
+                                                                            "Синьо",
+                                                                            "Blue",
+                                                                            listOf(30, 110, 255),
+                                                                        ),
+                                                                        Triple(
+                                                                            "Лилаво",
+                                                                            "Purple",
+                                                                            listOf(160, 60, 255),
+                                                                        ),
+                                                                    ).forEach { (labelBg, labelEn, preset) ->
+                                                                        Column(
+                                                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                                                            verticalArrangement = Arrangement.spacedBy(
+                                                                                5.dp,
                                                                             ),
-                                                                            Triple(
-                                                                                "Топло",
-                                                                                "Warm",
-                                                                                listOf(255, 190, 110),
-                                                                            ),
-                                                                            Triple(
-                                                                                "Розово",
-                                                                                "Pink",
-                                                                                listOf(255, 80, 160),
-                                                                            ),
-                                                                            Triple("Червено", "Red", listOf(255, 0, 0)),
-                                                                            Triple(
-                                                                                "Синьо",
-                                                                                "Blue",
-                                                                                listOf(30, 110, 255),
-                                                                            ),
-                                                                            Triple(
-                                                                                "Лилаво",
-                                                                                "Purple",
-                                                                                listOf(160, 60, 255),
-                                                                            ),
-                                                                        ).forEach { (labelBg, labelEn, preset) ->
-                                                                            Column(
-                                                                                horizontalAlignment = Alignment.CenterHorizontally,
-                                                                                verticalArrangement = Arrangement.spacedBy(
-                                                                                    5.dp,
-                                                                                ),
-                                                                            ) {
-                                                                                val color =
-                                                                                    Color(
-                                                                                        preset[0],
-                                                                                        preset[1],
-                                                                                        preset[2],
-                                                                                    )
-                                                                                Card(
-                                                                                    modifier = Modifier.size(
-                                                                                        44.dp,
-                                                                                    ).clickable(
-                                                                                        enabled =
-                                                                                        busy != entity.entityId,
-                                                                                    ) {
-                                                                                        execute(
-                                                                                            entity,
-                                                                                            "turn_on",
-                                                                                            mapOf(
-                                                                                                "rgb_color" to preset,
-                                                                                            ),
-                                                                                        )
-                                                                                    },
-                                                                                    shape = RoundedCornerShape(14.dp),
-                                                                                    border = BorderStroke(
-                                                                                        2.dp,
-                                                                                        if (rgb ==
-                                                                                            preset
-                                                                                        ) {
-                                                                                            cyan
-                                                                                        } else {
-                                                                                            panelBorder
-                                                                                        },
-                                                                                    ),
-                                                                                    colors = CardDefaults.cardColors(
-                                                                                        containerColor = color,
-                                                                                    ),
-                                                                                ) {}
-                                                                                Text(
-                                                                                    if (bgLanguage) labelBg else labelEn,
-                                                                                    color = secondary,
-                                                                                    fontSize = 11.sp,
+                                                                        ) {
+                                                                            val color =
+                                                                                Color(
+                                                                                    preset[0],
+                                                                                    preset[1],
+                                                                                    preset[2],
                                                                                 )
-                                                                            }
+                                                                            Card(
+                                                                                modifier = Modifier.size(
+                                                                                    44.dp,
+                                                                                ).clickable(
+                                                                                    enabled =
+                                                                                    busy != entity.entityId,
+                                                                                ) {
+                                                                                    execute(
+                                                                                        entity,
+                                                                                        "turn_on",
+                                                                                        mapOf(
+                                                                                            "rgb_color" to preset,
+                                                                                        ),
+                                                                                    )
+                                                                                },
+                                                                                shape = RoundedCornerShape(14.dp),
+                                                                                border = BorderStroke(
+                                                                                    2.dp,
+                                                                                    if (rgb ==
+                                                                                        preset
+                                                                                    ) {
+                                                                                        cyan
+                                                                                    } else {
+                                                                                        panelBorder
+                                                                                    },
+                                                                                ),
+                                                                                colors = CardDefaults.cardColors(
+                                                                                    containerColor = color,
+                                                                                ),
+                                                                            ) {}
+                                                                            Text(
+                                                                                if (bgLanguage) labelBg else labelEn,
+                                                                                color = secondary,
+                                                                                fontSize = 11.sp,
+                                                                            )
                                                                         }
                                                                     }
                                                                 }
@@ -1255,8 +1254,22 @@ internal fun StevoraLivePanel(
                                                         }
                                                     }
                                                 }
-                                            },
-                                        )
+                                            }
+                                        }
+                                        if (isClimate) {
+                                            StevoraClimateDialog(title, bgLanguage, wideClimate, dismiss, climateSettings, body)
+                                        } else {
+                                            AlertDialog(
+                                                onDismissRequest = dismiss,
+                                                title = { Text(title) },
+                                                confirmButton = {
+                                                    TextButton(onClick = dismiss) {
+                                                        Text(localized(bgLanguage, "Затвори", "Close"))
+                                                    }
+                                                },
+                                                text = body,
+                                            )
+                                        }
                                     }
                                 }
                             }

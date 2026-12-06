@@ -9,8 +9,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -26,6 +29,10 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.homeassistant.companion.android.common.data.integration.Entity
@@ -40,6 +47,38 @@ internal fun stevoraClimateDialOwns(entity: Entity, action: StevoraAdaptiveActio
             (entity.attributes["temperature"] as? Number)?.toDouble()?.isFinite() == true
         "hvac_mode", "fan_mode", "swing_mode", "preset_mode" -> schema.type == "enum" && schema.options.isNotEmpty()
         else -> false
+    }
+}
+
+@Composable
+internal fun StevoraClimateDialog(
+    title: String,
+    bg: Boolean,
+    wide: Boolean,
+    dismiss: () -> Unit,
+    settings: (() -> Unit)?,
+    content: @Composable () -> Unit,
+) {
+    Dialog(onDismissRequest = dismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(
+            modifier = Modifier.widthIn(max = if (wide) 760.dp else 440.dp).fillMaxWidth(.94f)
+                .background(Brush.linearGradient(listOf(Color(0xFF224767), StevoraDesign.background)), RoundedCornerShape(24.dp))
+                .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(title, Modifier.weight(1f), color = StevoraDesign.foreground, style = MaterialTheme.typography.titleMedium)
+                if (settings != null) ClimateHeaderButton("⚙︎", localized(bg, "Настройки на устройството", "Device settings"), settings)
+                ClimateHeaderButton("×", localized(bg, "Затвори", "Close"), dismiss)
+            }
+            content()
+        }
+    }
+}
+
+@Composable
+private fun ClimateHeaderButton(symbol: String, label: String, onClick: () -> Unit) {
+    IconButton(onClick = onClick, modifier = Modifier.semantics { contentDescription = label }) {
+        Text(symbol, color = StevoraDesign.foreground, fontSize = 23.sp)
     }
 }
 
@@ -82,9 +121,6 @@ internal fun StevoraClimateDetail(
         null
     }
     val supportsTarget = if (catalog != null) schema != null else "temperature" in legacy
-    val surface = Modifier.fillMaxWidth()
-        .background(Brush.linearGradient(listOf(Color(0xFF224767), StevoraDesign.surface)), RoundedCornerShape(22.dp))
-        .padding(12.dp)
     val controls: @Composable (Modifier) -> Unit = { modifier ->
         Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
             val modes = values("hvac_mode", "hvac_modes")
@@ -178,12 +214,12 @@ internal fun StevoraClimateDetail(
         }
     }
     if (wide) {
-        Row(surface, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             dial(Modifier.weight(1f))
             controls(Modifier.weight(1f))
         }
     } else {
-        Column(surface, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             controls(Modifier.fillMaxWidth())
             dial(Modifier.fillMaxWidth())
         }
