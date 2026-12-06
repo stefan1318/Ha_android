@@ -11,12 +11,16 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
@@ -36,6 +40,9 @@ internal object StevoraDesign {
     val deviceCardMinWidth = 286.dp
     val gradient = Brush.verticalGradient(listOf(Color(0xFF25203F), background, Color(0xFF172741)))
     val hero = Brush.horizontalGradient(listOf(Color(0xFF172741), Color(0xFF302748)))
+    val controlSurface = Brush.horizontalGradient(listOf(Color(0xFF293752), Color(0xFF152032)))
+    val controlActive = Brush.horizontalGradient(listOf(Color(0xFF087B9E), Color(0xFF514C97), Color(0xFF954576)))
+    val controlShape = RoundedCornerShape(percent = 50)
     val cardShape = RoundedCornerShape(20.dp)
 }
 
@@ -88,3 +95,32 @@ internal fun StevoraDeviceTileFrame(
         )
     }
 }
+
+
+@Composable
+internal fun StevoraControlButton(
+    label: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    prominent: Boolean = true,
+) {
+    val fill = if (enabled && prominent) StevoraDesign.controlActive else StevoraDesign.controlSurface
+    OutlinedButton(
+        modifier = Modifier.clip(StevoraDesign.controlShape).background(fill),
+        onClick = onClick,
+        enabled = enabled,
+        shape = StevoraDesign.controlShape,
+        border = BorderStroke(1.dp, StevoraDesign.border),
+        colors = ButtonDefaults.outlinedButtonColors(
+            contentColor = StevoraDesign.foreground,
+            disabledContentColor = StevoraDesign.muted,
+        ),
+    ) { Text(label) }
+}
+
+@Composable
+internal fun stevoraControlSliderColors() = SliderDefaults.colors(
+    thumbColor = StevoraDesign.foreground,
+    activeTrackColor = StevoraDesign.accent,
+    inactiveTrackColor = StevoraDesign.background,
+)

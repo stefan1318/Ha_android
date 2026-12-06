@@ -756,7 +756,7 @@ internal fun StevoraLivePanel(
                                                 else -> emptySet()
                                             }
                                             val issued = adaptiveActions?.get(entity.entityId).orEmpty().filter {
-                                                it.id in ids && it.parameters.isEmpty()
+                                                it.id in ids && it.parameters.isEmpty() && !it.confirmationRequired
                                             }
                                             issued.forEach { action ->
                                                 StevoraAdaptiveActionControl(action, bgLanguage, busy == null) { parameters, confirmed ->
@@ -766,10 +766,12 @@ internal fun StevoraLivePanel(
                                             if (adaptiveActions == null && wallPanel == null && "toggle" in control.actions &&
                                                 entity.domain in setOf("light", "switch", "fan") && entity.state in setOf("on", "off")
                                             ) {
-                                                TextButton(enabled = busy == null, onClick = { execute(entity, powerAction) }) {
-                                                    Text(if (entity.state == "on") localized(bgLanguage, "Изключи", "Turn off")
-                                                        else localized(bgLanguage, "Включи", "Turn on"))
-                                                }
+                                                StevoraControlButton(
+                                                    label = if (entity.state == "on") localized(bgLanguage, "Изключи", "Turn off")
+                                                        else localized(bgLanguage, "Включи", "Turn on"),
+                                                    enabled = busy == null,
+                                                    onClick = { execute(entity, powerAction) },
+                                                )
                                             }
                                         }
                                     }
@@ -955,7 +957,7 @@ internal fun StevoraLivePanel(
                                                                 localized(bgLanguage, "Сила на звука", "Volume"),
                                                                 color = secondary,
                                                             )
-                                                            Slider(value = level, onValueChange = {
+                                                            Slider(value = level, colors = stevoraControlSliderColors(), onValueChange = {
                                                                 level = it
                                                             }, onValueChangeFinished = {
                                                                 execute(
@@ -1238,6 +1240,7 @@ internal fun StevoraLivePanel(
                                                                     )
                                                                     Slider(
                                                                         value = brightnessPercent,
+                                                                        colors = stevoraControlSliderColors(),
                                                                         valueRange = 1f..100f,
                                                                         onValueChange = { brightnessPercent = it },
                                                                         onValueChangeFinished = {
