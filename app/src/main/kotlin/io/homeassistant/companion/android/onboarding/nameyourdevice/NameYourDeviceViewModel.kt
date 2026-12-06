@@ -15,6 +15,7 @@ import io.homeassistant.companion.android.common.data.servers.ServerManager
 import io.homeassistant.companion.android.common.util.AppVersion
 import io.homeassistant.companion.android.common.util.MessagingTokenProvider
 import io.homeassistant.companion.android.onboarding.nameyourdevice.navigation.NameYourDeviceRoute
+import io.homeassistant.companion.android.stevora.StevoraPanelAccountIdentity
 import io.homeassistant.companion.android.util.isPubliclyAccessible
 import java.net.URL
 import javax.inject.Inject
@@ -39,7 +40,12 @@ internal sealed interface NameYourDeviceNavigationEvent {
      * @param hasPlainTextAccess Boolean that defines if the server has a plain text URL.
      * @param isPubliclyAccessible Boolean that defines if the server is publicly accessible.
      */
-    data class DeviceNameSaved(val serverId: Int, val hasPlainTextAccess: Boolean, val isPubliclyAccessible: Boolean) :
+    data class DeviceNameSaved(
+        val serverId: Int,
+        val hasPlainTextAccess: Boolean,
+        val isPubliclyAccessible: Boolean,
+        val panelOnly: Boolean,
+    ) :
         NameYourDeviceNavigationEvent
 
     data class Error(@StringRes val messageRes: Int) : NameYourDeviceNavigationEvent
@@ -102,13 +108,14 @@ internal class NameYourDeviceViewModel @VisibleForTesting constructor(
                 _isSavingFlow.emit(true)
                 val url = route.url
                 val hasPlainTextAccess = url.startsWith("http://")
-                val serverId = addServer(hasPlainTextAccess = hasPlainTextAccess)
+                val (serverId, panelOnly) = addServer(hasPlainTextAccess = hasPlainTextAccess)
 
                 _navigationEventsFlow.send(
                     NameYourDeviceNavigationEvent.DeviceNameSaved(
                         serverId,
                         hasPlainTextAccess = hasPlainTextAccess,
                         isPubliclyAccessible = runCatching { URL(url).isPubliclyAccessible() }.getOrDefault(false),
+                        panelOnly = panelOnly,
                     ),
                 )
             } catch (e: Exception) {
@@ -134,7 +141,7 @@ internal class NameYourDeviceViewModel @VisibleForTesting constructor(
         return name.isNotEmpty()
     }
 
-    private suspend fun addServer(hasPlainTextAccess: Boolean): Int {
+    private suspend fun addServer(hasPlainTextAccess: Boolean): Pair<Int, Boolean> {
         var serverId: Int? = null
         try {
             val temporaryServer = checkNotNull(
@@ -146,17 +153,24 @@ internal class NameYourDeviceViewModel @VisibleForTesting constructor(
             ) { "Registration failed" }
 
             serverId = serverManager.addServer(temporaryServer)
-            serverManager.integrationRepository(serverId).registerDevice(
-                DeviceRegistration(
-                    appVersion,
-                    deviceNameFlow.value,
-                    messagingTokenProvider(),
-                ),
-            )
-            // Active the newly added server
+            // Server role is checked on the authenticated WebSocket BEFORE registering
+            // a Companion device. Unknown/legacy identity must fail closed.
+            val identity = StevoraPanelAccountIdentity.parse(
+                serverManager.webSocketRepository(serverId).getStevoraPanelIdentity(),
+            ) ?: error("STEVORA OS panel identity is unavailable or incompatible")
+            val integration = serverManager.integrationRepository(serverId)
+            integration.setStevoraPanelOnlyMode(identity.isPanel)
+            if (!identity.isPanel) {
+                integration.registerDevice(
+                    DeviceRegistration(
+                        appVersion,
+                        deviceNameFlow.value,
+                        messagingTokenProvider(),
+                    ),
+                )
+            }
             serverManager.activateServer(serverId)
-
-            return serverId
+            return serverId to identity.isPanel
         } catch (e: Exception) {
             // Fatal errors: if one of these calls fail, the app cannot proceed.
             // Show an error, clean up the session and require new registration.
