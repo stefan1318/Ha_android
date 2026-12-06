@@ -44,7 +44,7 @@ internal sealed interface NameYourDeviceNavigationEvent {
         val serverId: Int,
         val hasPlainTextAccess: Boolean,
         val isPubliclyAccessible: Boolean,
-        val panelOnly: Boolean,
+        val panelOnly: Boolean = false,
     ) :
         NameYourDeviceNavigationEvent
 
