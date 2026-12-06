@@ -234,7 +234,7 @@ internal fun StevoraLivePanel(
                     } else {
                         val received = changes.produceIn(this)
                         pendingEvents = received
-                        val manifestRaw = repo.getStevoraManifestJson(if (bgLanguage) "bg" else "en")
+                        val manifestRaw = repo.getStevoraManifestJson(if (bgLanguage) "bg" else "en", wallPanel?.panelId)
                         val manifestOk = manifestRaw != null &&
                             StevoraHomeProjection.apply(server.id, manifestRaw)
                         if (!manifestOk) StevoraHomeProjection.clear(server.id)
@@ -259,7 +259,7 @@ internal fun StevoraLivePanel(
                         }
 
                         val language = if (bgLanguage) "bg" else "en"
-                        val rawCatalog = repo.getStevoraCapabilityCatalogJson(language, manifest.installationId)
+                        val rawCatalog = repo.getStevoraCapabilityCatalogJson(language, manifest.installationId, wallPanel?.panelId)
                         adaptiveActions = parseStevoraAdaptiveActions(rawCatalog, manifest.installationId, language)
                         val deviceCatalog = parseStevoraDeviceCatalog(rawCatalog, manifest.installationId, language)
                         temperatureUnit = repo.getConfig()?.unitSystem?.get("temperature")
