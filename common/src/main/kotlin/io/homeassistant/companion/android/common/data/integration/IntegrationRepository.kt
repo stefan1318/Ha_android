@@ -22,6 +22,9 @@ interface IntegrationRepository {
     suspend fun saveStevoraAutomation(id: String, config: JsonObject): Boolean
 
 
+    /** Persist the authenticated panel policy before activating this server. */
+    suspend fun setStevoraPanelOnlyMode(enabled: Boolean)
+
     suspend fun registerDevice(deviceRegistration: DeviceRegistration)
     suspend fun updateRegistration(deviceRegistration: DeviceRegistration, allowReregistration: Boolean = true)
     suspend fun deletePreferences()

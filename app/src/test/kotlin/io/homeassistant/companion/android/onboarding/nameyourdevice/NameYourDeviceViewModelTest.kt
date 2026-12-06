@@ -8,6 +8,7 @@ import io.homeassistant.companion.android.common.data.authentication.ServerRegis
 import io.homeassistant.companion.android.common.data.integration.DeviceRegistration
 import io.homeassistant.companion.android.common.data.integration.IntegrationRepository
 import io.homeassistant.companion.android.common.data.servers.ServerManager
+import io.homeassistant.companion.android.common.data.websocket.WebSocketRepository
 import io.homeassistant.companion.android.common.util.AppVersion
 import io.homeassistant.companion.android.common.util.MessagingToken
 import io.homeassistant.companion.android.common.util.MessagingTokenProvider
@@ -60,6 +61,7 @@ class NameYourDeviceViewModelTest {
         return@MessagingTokenProvider MessagingToken("test_messaging_token")
     }
     private val integrationRepository: IntegrationRepository = mockk()
+    private val webSocketRepository: WebSocketRepository = mockk()
 
     private lateinit var viewModel: NameYourDeviceViewModel
 
@@ -83,6 +85,12 @@ class NameYourDeviceViewModelTest {
     @BeforeEach
     fun setup() {
         coEvery { serverManager.integrationRepository(any()) } returns integrationRepository
+        coEvery { serverManager.webSocketRepository(any()) } returns webSocketRepository
+        coEvery { webSocketRepository.getStevoraPanelIdentity() } returns """
+            {"schema_version":2,"installation_id":"home-a","account_role":"user",
+             "mobile_app_registration_allowed":true,"presence_allowed":true}
+        """.trimIndent()
+        coEvery { integrationRepository.setStevoraPanelOnlyMode(any()) } just Runs
         coEvery { serverManager.authenticationRepository(any()) } returns authenticationRepository
         coEvery { serverManager.activateServer(any()) } just Runs
         coEvery { serverManager.getServer(any<Int>()) } answers { createServer(firstArg<Int>()) }
@@ -188,6 +196,47 @@ class NameYourDeviceViewModelTest {
             }
             // HTTP URL means allowInsecureConnection is null (not enforced)
             assertEquals(null, tempServerSlot.captured.allowInsecureConnection)
+        }
+    }
+
+    @Test
+    fun `Given Panels account the app never registers mobile_app device`() = runTest {
+        coEvery {
+            serverRegistrationRepository.registerAuthorizationCode(route.url, route.authCode, null)
+        } returns createTemporaryServer()
+        coEvery { serverManager.addServer(any()) } returns 1
+        coEvery { webSocketRepository.getStevoraPanelIdentity() } returns """
+            {"schema_version":2,"installation_id":"home-a","account_role":"panels",
+             "mobile_app_registration_allowed":false,"presence_allowed":false}
+        """.trimIndent()
+        turbineScope {
+            val events = viewModel.navigationEventsFlow.testIn(backgroundScope)
+            viewModel.onSaveClick()
+            advanceUntilIdle()
+            val event = events.awaitItem() as NameYourDeviceNavigationEvent.DeviceNameSaved
+            assertTrue(event.panelOnly)
+            coVerify(exactly = 1) { integrationRepository.setStevoraPanelOnlyMode(true) }
+            coVerify(exactly = 0) { integrationRepository.registerDevice(any()) }
+            coVerify(exactly = 1) { serverManager.activateServer(1) }
+        }
+    }
+
+    @Test
+    fun `Unavailable OS role prevents accidental mobile_app registration`() = runTest {
+        coEvery {
+            serverRegistrationRepository.registerAuthorizationCode(route.url, route.authCode, null)
+        } returns createTemporaryServer()
+        coEvery { serverManager.addServer(any()) } returns 1
+        coEvery { webSocketRepository.getStevoraPanelIdentity() } returns null
+        coEvery { authenticationRepository.revokeSession() } just Runs
+        coEvery { serverManager.removeServer(any<Int>()) } just Runs
+        turbineScope {
+            val events = viewModel.navigationEventsFlow.testIn(backgroundScope)
+            viewModel.onSaveClick()
+            advanceUntilIdle()
+            assertTrue(events.awaitItem() is NameYourDeviceNavigationEvent.Error)
+            coVerify(exactly = 0) { integrationRepository.registerDevice(any()) }
+            coVerify(exactly = 0) { serverManager.activateServer(any()) }
         }
     }
 

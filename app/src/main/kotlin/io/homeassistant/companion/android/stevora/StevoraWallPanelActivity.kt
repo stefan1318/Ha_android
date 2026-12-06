@@ -135,6 +135,7 @@ class StevoraWallPanelActivity : ComponentActivity() {
         var locked by remember { mutableStateOf(false) }
         var pinDialog by remember { mutableStateOf(false) }
         var maintenance by remember { mutableStateOf(false) }
+        var deviceSettingsRequest by remember(approvedSession?.revision) { mutableStateOf<(() -> Unit)?>(null) }
         val voicePreferences = remember { StevoraVoicePreferences(applicationContext) }
         var muted by remember { mutableStateOf(voicePreferences.backgroundPanel?.panelId != panelId) }
         fun mute() {
@@ -400,7 +401,16 @@ class StevoraWallPanelActivity : ComponentActivity() {
                 if (ambient) {
                     AmbientPanel(::tr)
                 } else {
-                    StevoraLivePanel(initialRoom = requireNotNull(configuration.roomId), wallPanel = configuration)
+                    StevoraLivePanel(
+                        initialRoom = requireNotNull(configuration.roomId),
+                        wallPanel = configuration,
+                        authorizeDeviceSettings = { unlock ->
+                            if (pinConfigured) {
+                                deviceSettingsRequest = unlock
+                                pinDialog = true
+                            }
+                        },
+                    )
                 }
             } else if (maintenance) {
                 PanelMaintenance(
@@ -445,13 +455,22 @@ class StevoraWallPanelActivity : ComponentActivity() {
         }
         if (pinDialog) {
             PanelPinDialog(
-                tr = ::tr, settingPin = !pinConfigured, onDismiss = { pinDialog = false },
+                tr = ::tr, settingPin = !pinConfigured, onDismiss = {
+                    deviceSettingsRequest = null
+                    pinDialog = false
+                },
                 onSubmit = { value ->
                     val result = if (pinConfigured) pin.verify(value) else pin.provision(value)
                     if (result) {
                         if (pinConfigured) {
-                            mute()
-                            maintenance = true
+                            val unlock = deviceSettingsRequest
+                            if (unlock == null) {
+                                mute()
+                                maintenance = true
+                            } else if (approvedSession != null) {
+                                unlock()
+                            }
+                            deviceSettingsRequest = null
                         }
                         pinConfigured = true
                         pinDialog = false

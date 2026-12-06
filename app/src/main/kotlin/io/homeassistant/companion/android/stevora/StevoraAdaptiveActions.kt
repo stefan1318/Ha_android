@@ -10,7 +10,6 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -31,6 +30,7 @@ internal data class StevoraAdaptiveParameter(
     val options: List<String>,
     val min: Double,
     val max: Double,
+    val step: Double = Double.NaN,
 ) {
     fun parse(value: String?): Any? = when (type) {
         "enum" -> value?.takeIf { it in options }
@@ -95,6 +95,7 @@ internal fun parseStevoraAdaptiveActions(
                                     options?.let { List(it.length(), it::getString) }.orEmpty(),
                                     parameter.optDouble("min"),
                                     parameter.optDouble("max"),
+                                    parameter.optDouble("step"),
                                 )
                             },
                         )
@@ -243,6 +244,7 @@ internal fun StevoraAdaptiveActionControl(
     bg: Boolean,
     enabled: Boolean,
     reported: Map<String, String> = emptyMap(),
+    powerOn: Boolean? = null,
     submit: (Map<String, Any>, Boolean) -> Unit,
 ) {
     var values by remember(action) { mutableStateOf(emptyMap<String, String>()) }
@@ -251,7 +253,14 @@ internal fun StevoraAdaptiveActionControl(
         field.parse(values[key])?.let { key to it }
     }.toMap()
     val ready = enabled && parameters.size == action.parameters.size
-    Surface(
+    if (action.parameters.isEmpty()) {
+        val perform = { if (action.confirmationRequired) confirming = true else submit(parameters, false) }
+        if (powerOn != null && action.id == (if (powerOn) "turn_off" else "turn_on")) {
+            StevoraPowerSwitch(powerOn, action.label, ready, bg, perform)
+        } else {
+            StevoraControlButton(label = action.label, enabled = ready, onClick = perform)
+        }
+    } else Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = StevoraDesign.cardShape,
         color = StevoraDesign.surfaceRaised,
@@ -263,9 +272,12 @@ internal fun StevoraAdaptiveActionControl(
                 if (field.type == "enum") {
                     var expanded by remember(action, key) { mutableStateOf(false) }
                     Box {
-                        OutlinedButton(enabled = enabled, onClick = { expanded = true }) {
-                            Text(selected ?: if (bg) "Избери стойност" else "Choose value")
-                        }
+                        StevoraControlButton(
+                            label = selected ?: if (bg) "Избери стойност" else "Choose value",
+                            enabled = enabled,
+                            onClick = { expanded = true },
+                            prominent = false,
+                        )
                         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
                             field.options.forEach { option ->
                                 DropdownMenuItem(text = { Text(option) }, onClick = {
@@ -286,6 +298,7 @@ internal fun StevoraAdaptiveActionControl(
                             values = values + (key to wireValue)
                         },
                         enabled = enabled,
+                        colors = stevoraControlSliderColors(),
                         valueRange = field.min.toFloat()..field.max.toFloat(),
                     )
                 } else if (field.type == "number" || field.type == "integer") {
@@ -298,10 +311,11 @@ internal fun StevoraAdaptiveActionControl(
                     )
                 }
             }
-            OutlinedButton(
+            StevoraControlButton(
+                label = if (action.parameters.isEmpty()) action.label else if (bg) "Приложи" else "Apply",
                 enabled = ready,
                 onClick = { if (action.confirmationRequired) confirming = true else submit(parameters, false) },
-            ) { Text(if (action.parameters.isEmpty()) action.label else if (bg) "Приложи" else "Apply") }
+            )
         }
     }
     if (confirming) {

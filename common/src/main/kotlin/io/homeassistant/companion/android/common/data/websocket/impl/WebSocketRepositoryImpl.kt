@@ -87,6 +87,7 @@ class WebSocketRepositoryImpl internal constructor(
     override suspend fun stevoraManagerCommand(command: String, fields: Map<String, Any?>): String? {
         val allowed = setOf(
             "stevora/admin/capabilities",
+            "config/entity_registry/get", "config/entity_registry/update",
             "stevora/admin/rooms/get", "stevora/admin/rooms/update",
             "stevora/admin/rooms/aliases/update", "stevora/admin/devices/update", "stevora/admin/translations/update", "stevora/admin/assistants/get",
             "stevora/admin/assistants/update", "stevora/assistants/resolve"
@@ -123,6 +124,13 @@ class WebSocketRepositoryImpl internal constructor(
         return receipt["installation_id"] == JsonPrimitive(installationId) &&
             receipt["request_id"] == JsonPrimitive(requestId) &&
             receipt["status"] == JsonPrimitive("accepted")
+    }
+
+    override suspend fun getStevoraPanelIdentity(): String? {
+        val response = webSocketCore.sendMessage(
+            mapOf("type" to "stevora/os/v2/panel/identity", "schema_version" to 2),
+        )
+        return if (response?.success == true) response.result?.toString() else null
     }
 
     override suspend fun stevoraPanelSession(installationId: String, panelId: String, name: String?): String? {
@@ -164,14 +172,14 @@ class WebSocketRepositoryImpl internal constructor(
         "panel_id" to panelId,
     )
 
-    override suspend fun getStevoraCapabilityCatalogJson(language: String, installationId: String): String? {
+    override suspend fun getStevoraCapabilityCatalogJson(language: String, installationId: String, panelId: String?): String? {
         val response = webSocketCore.sendMessage(
             mapOf(
                 "type" to "stevora/os/v2/experience",
                 "supported_schema_versions" to listOf(2),
                 "installation_id" to installationId,
                 "language" to if (language == "bg") "bg" else "en",
-            ),
+            ) + if (panelId == null) emptyMap() else mapOf("panel_id" to panelId),
         )
         return if (response?.success == true) response.result?.toString() else null
     }
@@ -198,13 +206,13 @@ class WebSocketRepositoryImpl internal constructor(
         return if (revisions.isEmpty()) null else revisions.merge()
     }
 
-    override suspend fun getStevoraManifestJson(language: String): String? {
+    override suspend fun getStevoraManifestJson(language: String, panelId: String?): String? {
         val response = webSocketCore.sendMessage(
             mapOf(
                 "type" to "stevora/os/v2/manifest",
                 "supported_schema_versions" to listOf(2),
                 "language" to if (language == "bg") "bg" else "en",
-            ),
+            ) + if (panelId == null) emptyMap() else mapOf("panel_id" to panelId),
         )
         if (response?.success != true) return null
         return response.result?.toString()
