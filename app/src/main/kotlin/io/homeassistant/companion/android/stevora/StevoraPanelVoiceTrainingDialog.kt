@@ -19,6 +19,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -30,6 +31,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -99,6 +101,12 @@ internal fun StevoraPanelVoiceTrainingDialog(
         onPauseOrDispose { stopRecording(false) }
     }
     DisposableEffect(Unit) { onDispose { stopRecording(false) } }
+    LaunchedEffect(activeRecorder) {
+        if (activeRecorder != null) {
+            delay(6_000L)
+            stopRecording(true) // Bound each recorded wake phrase to six seconds.
+        }
+    }
 
     AlertDialog(
         onDismissRequest = {
@@ -217,6 +225,14 @@ internal fun StevoraPanelVoiceTrainingDialog(
                             }
                         },
                     ) { Text(if (activeRecorder != null) tr("Спри и запази", "Stop and save") else tr("Запиши „Hey Stevora“", "Record “Hey Stevora”")) }
+                    OutlinedButton(
+                        enabled = !busy && activeRecorder == null && sampleCount > 0,
+                        onClick = {
+                            store.samples(id).lastOrNull()?.delete()
+                            revision++
+                            error = null
+                        },
+                    ) { Text(tr("Изтрий последната проба", "Delete latest sample")) }
                     Button(
                         enabled = !busy && activeRecorder == null &&
                             sampleCount >= StevoraPanelVoiceProfiles.MIN_TRAINING_SAMPLES,
