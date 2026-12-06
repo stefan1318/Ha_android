@@ -96,6 +96,22 @@ private fun shownInStevora(entityId: String, friendlyName: String = ""): Boolean
 
 internal fun localized(bgLanguage: Boolean, bgText: String, enText: String): String = if (bgLanguage) bgText else enText
 
+// The "all" selection is an aggregation of already scoped rooms, never an
+// additional permission. A central Wall Panel can switch across all approved
+// rooms without requesting the unscoped HA entity registry or states.
+internal fun wallPanelRoomTabs(roomOrder: List<String>, isWallPanel: Boolean): List<String> =
+    if (!isWallPanel || roomOrder.size > 1) listOf("all") + roomOrder else roomOrder
+
+internal fun wallPanelSelectedRoom(
+    previous: String,
+    roomOrder: List<String>,
+    isWallPanel: Boolean,
+): String = when {
+    isWallPanel && roomOrder.size == 1 -> roomOrder.first()
+    previous == "all" || previous in roomOrder -> previous
+    else -> "all"
+}
+
 internal fun hvacLabel(mode: String, bgLanguage: Boolean): String = when (mode) {
     "off" -> localized(bgLanguage, "Изкл.", "Off")
     "heat" -> localized(bgLanguage, "Топло", "Heat")
@@ -322,7 +338,7 @@ internal fun StevoraLivePanel(
                             roomNames = sourceRooms.associate { it.id to it.name }
                             panelControls = display
                             activeControlIds = display.filter { it.actions.isNotEmpty() }.map { it.id }.toSet()
-                            if (selectedRoom != "all" && selectedRoom !in roomOrder) selectedRoom = "all"
+                            selectedRoom = wallPanelSelectedRoom(selectedRoom, roomOrder, wallPanel != null)
                             entities = snapshot.filter { it.entityId in observed }
                             // Informational telemetry is picked by HA device class, not a
                             // particular home's HomePod entity ID.
@@ -573,7 +589,7 @@ internal fun StevoraLivePanel(
                         Text((if (favoritesOnly) "★ " else "☆ ") + localized(bgLanguage, "Избрани", "Favorites"))
                     }
                 }
-                (if (wallPanel == null) listOf("all") + roomOrder else roomOrder).forEach { room ->
+                wallPanelRoomTabs(roomOrder, wallPanel != null).forEach { room ->
                     val title = if (room == "all") {
                         localized(bgLanguage, "Всички", "All rooms")
                     } else {
