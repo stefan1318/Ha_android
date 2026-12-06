@@ -8,6 +8,7 @@ import io.homeassistant.companion.android.common.data.authentication.ServerRegis
 import io.homeassistant.companion.android.common.data.integration.DeviceRegistration
 import io.homeassistant.companion.android.common.data.integration.IntegrationRepository
 import io.homeassistant.companion.android.common.data.servers.ServerManager
+import io.homeassistant.companion.android.common.data.websocket.WebSocketRepository
 import io.homeassistant.companion.android.common.util.AppVersion
 import io.homeassistant.companion.android.common.util.MessagingToken
 import io.homeassistant.companion.android.common.util.MessagingTokenProvider
@@ -60,6 +61,7 @@ class NameYourDeviceViewModelTest {
         return@MessagingTokenProvider MessagingToken("test_messaging_token")
     }
     private val integrationRepository: IntegrationRepository = mockk()
+    private val webSocketRepository: WebSocketRepository = mockk()
 
     private lateinit var viewModel: NameYourDeviceViewModel
 
@@ -83,6 +85,12 @@ class NameYourDeviceViewModelTest {
     @BeforeEach
     fun setup() {
         coEvery { serverManager.integrationRepository(any()) } returns integrationRepository
+        coEvery { serverManager.webSocketRepository(any()) } returns webSocketRepository
+        coEvery { webSocketRepository.getStevoraPanelIdentity() } returns """
+            {"schema_version":2,"installation_id":"home-a","account_role":"user",
+             "mobile_app_registration_allowed":true,"presence_allowed":true}
+        """.trimIndent()
+        coEvery { integrationRepository.setStevoraPanelOnlyMode(any()) } just Runs
         coEvery { serverManager.authenticationRepository(any()) } returns authenticationRepository
         coEvery { serverManager.activateServer(any()) } just Runs
         coEvery { serverManager.getServer(any<Int>()) } answers { createServer(firstArg<Int>()) }
