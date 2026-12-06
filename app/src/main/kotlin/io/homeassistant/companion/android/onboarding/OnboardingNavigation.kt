@@ -168,7 +168,12 @@ internal fun NavGraphBuilder.onboarding(
         commonScreens(navController = navController, onShowSnackbar = onShowSnackbar)
         nameYourDeviceScreen(
             onBackClick = navController::popBackStack,
-            onDeviceNamed = { serverId, hasPlainTextAccess, isPubliclyAccessible ->
+            onDeviceNamed = { serverId, hasPlainTextAccess, isPubliclyAccessible, panelOnly ->
+                if (panelOnly) {
+                    // Wall panels have no mobile_app/webhook, GPS or sensor onboarding.
+                    // They will enroll using the independent STEVORA Wall Panel session.
+                    onOnboardingDone()
+                } else {
                 // Navigation must execute synchronously with the registration callback.
                 // Restoring optional STEVORA preferences is best-effort and must never
                 // delay or suppress first-time pairing on another HA installation.
@@ -185,6 +190,7 @@ internal fun NavGraphBuilder.onboarding(
                     },
                     onOnboardingDone = onOnboardingDone,
                 )
+                }
                 CoroutineScope(Dispatchers.Main).launch {
                     try {
                         val context = navController.context.applicationContext
