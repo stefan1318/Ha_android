@@ -162,10 +162,21 @@ internal object StevoraPhraseModel {
     fun ready(dir: File) = runCatching { read(dir) }.isSuccess
 
     @SuppressLint("MissingPermission")
-    suspend fun listen(dir: File, onRecording: suspend () -> Unit = {}) {
-        val profile = read(dir)
-        // Recalibrate legacy profiles against the matcher used for live speech.
-        val cutoff = threshold(profile.vectors)
+    suspend fun listen(dir: File, onRecording: suspend () -> Unit = {}) =
+        listenProfiles(listOf(dir), onRecording)
+
+    /**
+     * Match any of the approved local acoustic templates using one microphone
+     * session. A match wakes the same authorized Assist pipeline: it does not
+     * identify, authenticate, or impersonate the speaker.
+     */
+    @SuppressLint("MissingPermission")
+    suspend fun listenProfiles(dirs: List<File>, onRecording: suspend () -> Unit = {}) {
+        val profiles = dirs.distinctBy { it.canonicalPath }.map { directory ->
+            val profile = read(directory)
+            profile to threshold(profile.vectors)
+        }
+        require(profiles.isNotEmpty()) { "No trained voice profiles" }
         val bufferSize = max(4096, AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT))
         // Use the same capture source as the enrollment samples.
         val mic = AudioRecord(MediaRecorder.AudioSource.MIC, rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, bufferSize)
@@ -220,10 +231,11 @@ internal object StevoraPhraseModel {
                     if (quiet >= 18 || used == phrase.size) {
                         val vector = runCatching { features(phrase.copyOf(used)) }.getOrNull()
                         if (vector != null) {
-                            val candidate = score(vector, profile.vectors)
-                            android.util.Log.i("StevoraWake", "Phrase candidate: score=${(candidate * 1000).toInt()}, cutoff=${(cutoff * 1000).toInt()}")
-                            if (candidate <= cutoff) {
-                                android.util.Log.i("StevoraWake", "Local phrase matched")
+                            val candidateScores = profiles.map { (profile, cutoff) ->
+                                score(vector, profile.vectors) to cutoff
+                            }
+                            if (candidateScores.any { (candidate, cutoff) -> candidate <= cutoff }) {
+                                android.util.Log.i("StevoraWake", "Local multi-profile phrase matched")
                                 return
                             }
                         } else {

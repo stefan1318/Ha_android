@@ -3,4 +3,10 @@
     <include domain="database" path="." />
     <include domain="sharedpref" path="." />
     <exclude domain="sharedpref" path="session_0.xml" />
+    <exclude domain="sharedpref" path="stevora.wallpanel.xml" />
+    <exclude domain="sharedpref" path="stevora.panel.pin.xml" />
+    <exclude domain="sharedpref" path="stevora_voice_preferences.xml" />
+    <!-- Raw wall-panel voice samples and local acoustic templates never leave this device. -->
+    <exclude domain="file" path="stevora/panel-voice/" />
+    <exclude domain="file" path="stevora/voice-samples/" />
 </full-backup-content>

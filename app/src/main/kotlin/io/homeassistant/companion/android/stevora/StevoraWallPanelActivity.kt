@@ -148,6 +148,7 @@ class StevoraWallPanelActivity : ComponentActivity() {
             AssistVoiceInteractionService.refreshPanelListening(applicationContext)
         }
         var voiceState by remember { mutableStateOf(VoiceState.IDLE) }
+        var voiceTrainingOpen by remember { mutableStateOf(false) }
         val configuration = approvedSession
         val bg = configuration?.language?.let { it == "bg" } ?: (LocalConfiguration.current.locales[0].language == "bg")
         fun tr(bgValue: String, enValue: String) = if (bg) bgValue else enValue
@@ -348,9 +349,10 @@ class StevoraWallPanelActivity : ComponentActivity() {
             return true
         }
 
-        LaunchedEffect(active, resumed, configuration, muted, microphoneAllowed, maintenance) {
+        LaunchedEffect(active, resumed, configuration, muted, microphoneAllowed, maintenance, voiceTrainingOpen) {
             val current = configuration
-            if (!active || !resumed || maintenance || muted || !microphoneAllowed || current?.voice != true || current.pipelineId == null) {
+            if (!active || !resumed || maintenance || voiceTrainingOpen || muted || !microphoneAllowed ||
+                current?.voice != true || current.pipelineId == null) {
                 voiceState = VoiceState.IDLE
                 return@LaunchedEffect
             }
@@ -364,7 +366,15 @@ class StevoraWallPanelActivity : ComponentActivity() {
             }
             val voiceFolder = File(filesDir, "stevora/voice-samples")
             try {
-                if (!withContext(Dispatchers.IO) { StevoraPhraseModel.ready(voiceFolder) }) {
+                val trainedFolders = withContext(Dispatchers.IO) {
+                    val local = StevoraPanelVoiceProfiles(
+                        applicationContext, current.installationId, current.panelId,
+                    ).readyDirectories()
+                    // Preserve existing one-profile installations until a new
+                    // wall-panel profile is trained; no HA permission changes.
+                    if (StevoraPhraseModel.ready(voiceFolder)) local + voiceFolder else local
+                }
+                if (trainedFolders.isEmpty()) {
                     voiceState = VoiceState.PROFILE_REQUIRED
                     return@LaunchedEffect
                 }
@@ -378,7 +388,7 @@ class StevoraWallPanelActivity : ComponentActivity() {
                             remoteAllowed = { true }, // The activity independently refreshes its approved session.
                             listen = {
                                 withContext(Dispatchers.IO) {
-                                    StevoraPhraseModel.listen(voiceFolder) {
+                                    StevoraPhraseModel.listenProfiles(trainedFolders) {
                                         withContext(Dispatchers.Main) { voiceState = VoiceState.LISTENING }
                                     }
                                 }
@@ -437,6 +447,15 @@ class StevoraWallPanelActivity : ComponentActivity() {
                         }) {
                             Text(if (muted) tr("Включи микрофона", "Unmute microphone") else tr("Изключи микрофона", "Mute microphone"))
                         }
+                        OutlinedButton(
+                            onClick = {
+                                if (pinConfigured) {
+                                    deviceSettingsRequest = { voiceTrainingOpen = true }
+                                    pinDialog = true
+                                }
+                            },
+                            enabled = pinConfigured,
+                        ) { Text(tr("Гласови профили · ПИН", "Voice profiles · PIN")) }
                         if (voiceState == VoiceState.PROFILE_REQUIRED || voiceState == VoiceState.ERROR) {
                             OutlinedButton(onClick = {
                                 scope.launch {
@@ -528,6 +547,21 @@ class StevoraWallPanelActivity : ComponentActivity() {
                     if (!active) OutlinedButton(onClick = { finish() }) { Text(tr("Мобилен режим", "Mobile Mode")) }
                 }
             }
+        }
+        LaunchedEffect(active, configuration?.approved, configuration?.voice, voiceTrainingOpen) {
+            if (voiceTrainingOpen && (!active || configuration?.approved != true || configuration.voice != true)) {
+                voiceTrainingOpen = false
+            }
+        }
+        if (voiceTrainingOpen && active && configuration?.approved == true && configuration.voice) {
+            StevoraPanelVoiceTrainingDialog(
+                session = configuration,
+                microphoneAllowed = microphoneAllowed,
+                requestMicrophonePermission = {
+                    microphonePermission.launch(Manifest.permission.RECORD_AUDIO)
+                },
+                onClose = { voiceTrainingOpen = false },
+            )
         }
         if (confirmRebind) {
             AlertDialog(
