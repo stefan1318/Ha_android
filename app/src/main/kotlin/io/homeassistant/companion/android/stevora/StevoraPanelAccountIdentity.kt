@@ -31,3 +31,19 @@ internal data class StevoraPanelAccountIdentity(
         }.getOrNull()
     }
 }
+
+/** Preflight state for onboarding; this never grants privileges or replaces OS authorization. */
+internal enum class StevoraPanelEnrollmentReadiness {
+    READY,
+    NOT_PANELS_ACCOUNT,
+    INSTALLATION_MISMATCH,
+}
+
+internal fun StevoraPanelAccountIdentity.enrollmentReadiness(
+    boundInstallationId: String?,
+): StevoraPanelEnrollmentReadiness = when {
+    !isPanel -> StevoraPanelEnrollmentReadiness.NOT_PANELS_ACCOUNT
+    boundInstallationId != null && boundInstallationId != installationId ->
+        StevoraPanelEnrollmentReadiness.INSTALLATION_MISMATCH
+    else -> StevoraPanelEnrollmentReadiness.READY
+}
