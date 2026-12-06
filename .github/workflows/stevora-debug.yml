@@ -12,6 +12,7 @@ name: STEVORA Android debug build
       - feature/stevora-companion
       - fix/stevora-cross-home-discovery-20261119
       - feature/stevora-admin-managers-buildable
+      - fix/wall-panel-request-enrollment-feedback-20261206
     paths:
       - 'app/**'
       - 'scripts/check_stevora_release_gate.py'
