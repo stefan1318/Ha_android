@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
@@ -192,89 +193,108 @@ internal fun StevoraHomeOverview(
             Text(if (online) "● ONLINE" else "● OFFLINE",
                 color = if (online) Color(0xFF4CE0B3) else Color(0xFFFFA76B), fontSize = 12.sp)
         }
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            border = BorderStroke(1.dp, StevoraDesign.border),
-            shape = RoundedCornerShape(26.dp),
-            colors = CardDefaults.cardColors(containerColor = StevoraDesign.surfaceRaised),
-        ) {
-            Column(Modifier.fillMaxWidth().background(StevoraDesign.hero).padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                Text(if (bg) "Климатичен център" else "Climate Center", color = homeText, fontSize = 20.sp)
-                Text(climateTitle + " • " + (if (bg) "данни в реално време" else "live readings"),
-                    color = homeMuted, fontSize = 12.sp)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                ) {
-                    Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                        val value = temperature.toFloatOrNull()
-                        Canvas(modifier = Modifier.size(144.dp)) {
-                            drawArc(
-                                color = Color(0xFF29425E), startAngle = 135f, sweepAngle = 270f,
-                                useCenter = false, style = Stroke(width = 12.dp.toPx(), cap = StrokeCap.Round),
-                            )
-                            if (value != null) {
+        val climatePanel: @Composable () -> Unit = {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                border = BorderStroke(1.dp, StevoraDesign.border),
+                shape = RoundedCornerShape(26.dp),
+                colors = CardDefaults.cardColors(containerColor = StevoraDesign.surfaceRaised),
+            ) {
+                Column(Modifier.fillMaxWidth().background(StevoraDesign.hero).padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Text(if (bg) "Климатичен център" else "Climate Center", color = homeText, fontSize = 20.sp)
+                    Text(climateTitle + " • " + (if (bg) "данни в реално време" else "live readings"),
+                        color = homeMuted, fontSize = 12.sp)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                            val value = temperature.toFloatOrNull()
+                            Canvas(modifier = Modifier.size(144.dp)) {
                                 drawArc(
-                                    brush = Brush.sweepGradient(listOf(homeAccent, Color(0xFFFFAE70), homeAccent)),
-                                    startAngle = 135f,
-                                    sweepAngle = (270f * ((value - 10f) / 25f).coerceIn(0f, 1f)),
-                                    useCenter = false,
-                                    style = Stroke(width = 12.dp.toPx(), cap = StrokeCap.Round),
+                                    color = Color(0xFF29425E), startAngle = 135f, sweepAngle = 270f,
+                                    useCenter = false, style = Stroke(width = 12.dp.toPx(), cap = StrokeCap.Round),
                                 )
+                                if (value != null) {
+                                    drawArc(
+                                        brush = Brush.sweepGradient(listOf(homeAccent, Color(0xFFFFAE70), homeAccent)),
+                                        startAngle = 135f,
+                                        sweepAngle = (270f * ((value - 10f) / 25f).coerceIn(0f, 1f)),
+                                        useCenter = false,
+                                        style = Stroke(width = 12.dp.toPx(), cap = StrokeCap.Round),
+                                    )
+                                }
+                            }
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(if (temperature == "—") "—" else "$temperature$temperatureUnit", color = homeText, fontSize = 35.sp)
+                                Text(if (bg) "В СТАЯТА" else "ROOM TEMP", color = homeMuted, fontSize = 10.sp, letterSpacing = 1.sp)
                             }
                         }
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(if (temperature == "—") "—" else "$temperature$temperatureUnit", color = homeText, fontSize = 35.sp)
-                            Text(if (bg) "В СТАЯТА" else "ROOM TEMP", color = homeMuted, fontSize = 10.sp, letterSpacing = 1.sp)
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            ClimateSmallMetric(if (bg) "Влажност" else "Humidity",
+                                if (humidity == "—") "—" else "$humidity %")
+                            ClimateSmallMetric(if (bg) "Режим" else "Mode", climate)
                         }
-                    }
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        ClimateSmallMetric(if (bg) "Влажност" else "Humidity",
-                            if (humidity == "—") "—" else "$humidity %")
-                        ClimateSmallMetric(if (bg) "Режим" else "Mode", climate)
                     }
                 }
             }
         }
-        StevoraSectionHeading(
-            if (bg) "СЪСТОЯНИЕ" else "STATUS",
-            if (bg) "Данни от свързаните устройства" else "Live device readings",
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Box(Modifier.weight(1f)) {
-                HomeMetric(if (bg) "Включени лампи" else "Lights ON", activeLights?.toString() ?: "—")
-            }
-            Box(Modifier.weight(1f)) {
-                HomeMetric(if (bg) "Вентилатор" else "Fan", fanState)
+        val homeStatus: @Composable () -> Unit = {
+            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                StevoraSectionHeading(
+                    if (bg) "СЪСТОЯНИЕ" else "STATUS",
+                    if (bg) "Данни от свързаните устройства" else "Live device readings",
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Box(Modifier.weight(1f)) {
+                        HomeMetric(if (bg) "Включени лампи" else "Lights ON", activeLights?.toString() ?: "—")
+                    }
+                    Box(Modifier.weight(1f)) {
+                        HomeMetric(if (bg) "Вентилатор" else "Fan", fanState)
+                    }
+                }
+                StevoraSectionHeading(
+                    if (bg) "БЪРЗ ДОСТЪП" else "QUICK ACCESS",
+                    if (bg) "Нативни контроли и асистент" else "Native controls and assistant",
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Button(
+                        modifier = Modifier.weight(1f).height(54.dp),
+                        shape = RoundedCornerShape(18.dp),
+                        onClick = onRooms,
+                        colors = ButtonDefaults.buttonColors(containerColor = homeAccent, contentColor = homeBg),
+                    ) { Text(if (bg) "Помещения" else "Rooms") }
+                    Button(
+                        modifier = Modifier.weight(1f).height(54.dp),
+                        shape = RoundedCornerShape(18.dp),
+                        onClick = onAi,
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1B3C61), contentColor = homeText),
+                    ) { Text("✦ STEVORA AI") }
+                }
+                OutlinedButton(
+                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                    shape = RoundedCornerShape(16.dp),
+                    onClick = onSystem,
+                ) { Text(if (bg) "Диагностика на Home Hub" else "Home Hub diagnostics") }
             }
         }
-        StevoraSectionHeading(
-            if (bg) "БЪРЗ ДОСТЪП" else "QUICK ACCESS",
-            if (bg) "Нативни контроли и асистент" else "Native controls and assistant",
-        )
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Button(
-                modifier = Modifier.weight(1f).height(54.dp),
-                shape = RoundedCornerShape(18.dp),
-                onClick = onRooms,
-                colors = ButtonDefaults.buttonColors(containerColor = homeAccent, contentColor = homeBg),
-            ) { Text(if (bg) "Помещения" else "Rooms") }
-            Button(
-                modifier = Modifier.weight(1f).height(54.dp),
-                shape = RoundedCornerShape(18.dp),
-                onClick = onAi,
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1B3C61), contentColor = homeText),
-            ) { Text("✦ STEVORA AI") }
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            if (maxWidth >= 820.dp) {
+                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Box(Modifier.weight(3f)) { climatePanel() }
+                    Box(Modifier.weight(2f)) { homeStatus() }
+                }
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    climatePanel()
+                    homeStatus()
+                }
+            }
         }
-        OutlinedButton(
-            modifier = Modifier.fillMaxWidth().height(48.dp),
-            shape = RoundedCornerShape(16.dp),
-            onClick = onSystem,
-        ) { Text(if (bg) "Диагностика на Home Hub" else "Home Hub diagnostics") }
     }
 }
 
