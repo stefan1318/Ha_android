@@ -242,6 +242,7 @@ internal fun StevoraAdaptiveActionControl(
     bg: Boolean,
     enabled: Boolean,
     reported: Map<String, String> = emptyMap(),
+    powerOn: Boolean? = null,
     submit: (Map<String, Any>, Boolean) -> Unit,
 ) {
     var values by remember(action) { mutableStateOf(emptyMap<String, String>()) }
@@ -251,11 +252,12 @@ internal fun StevoraAdaptiveActionControl(
     }.toMap()
     val ready = enabled && parameters.size == action.parameters.size
     if (action.parameters.isEmpty()) {
-        StevoraControlButton(
-            label = action.label,
-            enabled = ready,
-            onClick = { if (action.confirmationRequired) confirming = true else submit(parameters, false) },
-        )
+        val perform = { if (action.confirmationRequired) confirming = true else submit(parameters, false) }
+        if (powerOn != null && action.id == (if (powerOn) "turn_off" else "turn_on")) {
+            StevoraPowerSwitch(powerOn, action.label, ready, bg, perform)
+        } else {
+            StevoraControlButton(label = action.label, enabled = ready, onClick = perform)
+        }
     } else Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = StevoraDesign.cardShape,

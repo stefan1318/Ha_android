@@ -759,14 +759,19 @@ internal fun StevoraLivePanel(
                                                 it.id in ids && it.parameters.isEmpty() && !it.confirmationRequired
                                             }
                                             issued.forEach { action ->
-                                                StevoraAdaptiveActionControl(action, bgLanguage, busy == null) { parameters, confirmed ->
+                                                StevoraAdaptiveActionControl(
+                                                    action, bgLanguage, busy == null,
+                                                    powerOn = stevoraPowerState(entity.domain, entity.state),
+                                                ) { parameters, confirmed ->
                                                     executeAdaptive(activeServerId, entity, action, parameters, confirmed)
                                                 }
                                             }
                                             if (adaptiveActions == null && wallPanel == null && "toggle" in control.actions &&
                                                 entity.domain in setOf("light", "switch", "fan") && entity.state in setOf("on", "off")
                                             ) {
-                                                StevoraControlButton(
+                                                StevoraPowerSwitch(
+                                                    on = entity.state == "on",
+                                                    bg = bgLanguage,
                                                     label = if (entity.state == "on") localized(bgLanguage, "Изключи", "Turn off")
                                                         else localized(bgLanguage, "Включи", "Turn on"),
                                                     enabled = busy == null,
@@ -888,14 +893,27 @@ internal fun StevoraLivePanel(
                                                         }
                                                     }
                                                     val catalog = adaptiveActions
-                                                    if (available &&
-                                                        liveConnected &&
-                                                        catalog != null &&
-                                                        (isEnergy || wallPanel != null || entity.domain in setOf("media_player", "cover"))
-                                                    ) {
+                                                    if (available && liveConnected && catalog != null) {
                                                         val target = activeServerId
                                                         val canAct = busy == null && entity.entityId in activeControlIds
-                                                        catalog[entity.entityId].orEmpty().forEach { action ->
+                                                        val actions = catalog[entity.entityId].orEmpty()
+                                                        val on = stevoraPowerState(entity.domain, entity.state)
+                                                        val power = on?.let { active ->
+                                                            actions.firstOrNull {
+                                                                it.id == (if (active) "turn_off" else "turn_on") && it.parameters.isEmpty()
+                                                            }
+                                                        }
+                                                        val detailActions = if (isEnergy || wallPanel != null ||
+                                                            entity.domain in setOf("media_player", "cover")
+                                                        ) {
+                                                            actions.filter {
+                                                                power == null || it == power || it.parameters.isNotEmpty() ||
+                                                                    it.id !in setOf("turn_on", "turn_off", "toggle")
+                                                            }
+                                                        } else {
+                                                            listOfNotNull(power)
+                                                        }
+                                                        detailActions.forEach { action ->
                                                             androidx.compose.runtime.key(
                                                                 target,
                                                                 entity.entityId,
@@ -905,6 +923,7 @@ internal fun StevoraLivePanel(
                                                                     action,
                                                                     bgLanguage,
                                                                     canAct,
+                                                                    powerOn = on,
                                                                     reported = action.parameters.keys.mapNotNull { key ->
                                                                         val value = when (key) {
                                                                             "brightness_pct" -> (entity.attributes["brightness"] as? Number)
@@ -1138,24 +1157,18 @@ internal fun StevoraLivePanel(
                                                         entity.domain == "fan" ||
                                                         entity.domain == "switch"
                                                     ) {
-                                                        if ("toggle" in control.actions &&
+                                                        if (adaptiveActions == null && "toggle" in control.actions &&
                                                             entity.state in setOf("on", "off")
                                                         ) {
                                                             val on = entity.state == "on"
-                                                            OutlinedButton(
+                                                            StevoraPowerSwitch(
+                                                                on = on,
+                                                                label = if (on) localized(bgLanguage, "Изключи", "Turn off")
+                                                                    else localized(bgLanguage, "Включи", "Turn on"),
                                                                 enabled = busy == null,
-                                                                onClick = {
-                                                                    execute(entity, if (on) "turn_off" else "turn_on")
-                                                                },
-                                                            ) {
-                                                                Text(
-                                                                    if (on) {
-                                                                        localized(bgLanguage, "Изключи", "Turn off")
-                                                                    } else {
-                                                                        localized(bgLanguage, "Включи", "Turn on")
-                                                                    },
-                                                                )
-                                                            }
+                                                                bg = bgLanguage,
+                                                                onClick = { execute(entity, if (on) "turn_off" else "turn_on") },
+                                                            )
                                                         }
                                                         val colorModes = (entity.attributes["supported_color_modes"] as? List<*>)
                                                             ?.filterIsInstance<String>().orEmpty()

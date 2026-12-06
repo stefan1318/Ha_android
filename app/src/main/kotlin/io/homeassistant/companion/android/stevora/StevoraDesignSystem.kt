@@ -18,6 +18,17 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -124,3 +135,45 @@ internal fun stevoraControlSliderColors() = SliderDefaults.colors(
     activeTrackColor = StevoraDesign.accent,
     inactiveTrackColor = StevoraDesign.background,
 )
+
+internal fun stevoraPowerState(domain: String, state: String): Boolean? = when {
+    state in setOf("unknown", "unavailable", "") -> null
+    domain in setOf("light", "switch", "fan", "input_boolean", "humidifier") ->
+        state.takeIf { it == "on" || it == "off" }?.let { it == "on" }
+    domain in setOf("climate", "media_player") -> state != "off"
+    else -> null
+}
+
+@Composable
+internal fun StevoraPowerSwitch(on: Boolean, label: String, enabled: Boolean, bg: Boolean, onClick: () -> Unit) {
+    val track = if (on) listOf(Color(0xFF03AB55), Color(0xFF31ED86))
+    else listOf(Color(0xFFA7B0B4), Color(0xFFE1E6E8))
+    Row(
+        modifier = Modifier
+            .size(88.dp, 44.dp)
+            .alpha(if (enabled) 1f else 0.55f)
+            .clip(CircleShape)
+            .background(Brush.verticalGradient(track))
+            .toggleable(value = on, enabled = enabled, role = Role.Switch, onValueChange = { onClick() })
+            .semantics { contentDescription = label }
+            .padding(horizontal = 4.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val thumb: @Composable () -> Unit = {
+            Box(
+                Modifier.size(36.dp).shadow(3.dp, CircleShape)
+                    .background(Brush.verticalGradient(listOf(Color(0xFFE9EDF0), Color.White)), CircleShape),
+            )
+        }
+        if (!on) thumb()
+        Text(
+            text = if (on) { if (bg) "ВКЛ" else "ON" } else { if (bg) "ИЗКЛ" else "OFF" },
+            color = if (on) Color(0xFF00371F) else Color(0xFF233238),
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(horizontal = 4.dp),
+        )
+        if (on) thumb()
+    }
+}
