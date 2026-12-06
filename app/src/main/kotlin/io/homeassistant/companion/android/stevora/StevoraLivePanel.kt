@@ -87,7 +87,7 @@ private data class StevoraControl(
 
 private val visibleDomains = setOf(
     "climate", "light", "switch", "fan", "media_player", "cover",
-    "lock", "sensor", "binary_sensor",
+    "lock", "sensor", "binary_sensor", "humidifier", "water_heater", "input_boolean",
 )
 private fun shownInStevora(entityId: String, friendlyName: String = ""): Boolean =
     entityId.substringBefore('.') in visibleDomains &&
@@ -650,8 +650,15 @@ internal fun StevoraLivePanel(
                 }
             }
             val selectedRooms = if (selectedRoom == "all") roomOrder else listOf(selectedRoom)
+            // HVAC takes priority on both phones and wall/tablet layouts. It
+            // appears once, above all room/device groups, never mixed with lamps.
+            val featuredClimateIds = panelControls.filter { control ->
+                control.room in selectedRooms &&
+                    control.id.substringBefore('.') == "climate" &&
+                    (selectedCategory == null || control.category == selectedCategory)
+            }.map { it.id }.toSet()
             val climate = climateGroups[selectedCategory]
-            val groups = if (climate.isNullOrEmpty()) {
+            val roomSections = if (climate.isNullOrEmpty()) {
                 selectedRooms.map { room ->
                     StevoraClimateGroup(room, panelControls.filter {
                         it.room == room && (selectedCategory == null || it.category == selectedCategory)
@@ -660,6 +667,10 @@ internal fun StevoraLivePanel(
             } else {
                 climate.filter { selectedRoom == "all" || it.areaId == selectedRoom }
             }
+            val groups = buildList {
+                if (featuredClimateIds.isNotEmpty()) add(StevoraClimateGroup(null, featuredClimateIds))
+                addAll(roomSections.map { it.copy(entityIds = it.entityIds - featuredClimateIds) })
+            }
             groups.forEach { section ->
                 val items = panelControls
                     .filter { it.id in section.entityIds && (wallPanel != null || !favoritesOnly || it.id in favorites) }
@@ -667,10 +678,14 @@ internal fun StevoraLivePanel(
                         entities.firstOrNull { it.entityId == control.id }?.let { control to it }
                     }.sortedBy { (control, _) -> tileOrder.indexOf(control.id).takeIf { it >= 0 } ?: Int.MAX_VALUE }
                 if (items.isNotEmpty()) {
-                    val title = section.areaId?.let { roomNames[it] ?: it }
-                        ?: localized(bgLanguage, "Обща система", "Shared system")
+                    val featured = featuredClimateIds.isNotEmpty() &&
+                        section.areaId == null && section.entityIds == featuredClimateIds
+                    val title = if (featured) localized(bgLanguage, "Климат", "Climate")
+                        else section.areaId?.let { roomNames[it] ?: it }
+                            ?: localized(bgLanguage, "Обща система", "Shared system")
                     Text(title, color = white, fontSize = 21.sp)
-                    items.chunked(columns).forEach { group ->
+                    // One large climate tile on phones, two in tablet/wall mode.
+                    items.chunked(if (featured) { if (wide) 2 else 1 } else columns).forEach { group ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(StevoraDesign.gridGap),
@@ -777,26 +792,60 @@ internal fun StevoraLivePanel(
                                             entity.state !in setOf("unknown", "unavailable")
                                         ) {
                                             val powerAction = if (entity.state == "off") "turn_on" else "turn_off"
-                                            val ids = when (entity.domain) {
-                                                "light", "switch", "fan", "climate" -> setOf(powerAction)
-                                                "media_player" -> if (entity.state == "off") setOf("turn_on") else setOf("media_play_pause", "turn_off")
-                                                "cover" -> setOf(when (entity.state) {
-                                                    "opening", "closing" -> "stop_cover"
-                                                    "closed" -> "open_cover"
-                                                    else -> "close_cover"
-                                                })
-                                                "vacuum" -> if (entity.state == "cleaning") setOf("pause", "return_to_base") else setOf("start", "return_to_base")
-                                                else -> emptySet()
-                                            }
-                                            val issued = adaptiveActions?.get(entity.entityId).orEmpty().filter {
-                                                it.id in ids && it.parameters.isEmpty() && !it.confirmationRequired
-                                            }
+                                            // Render direct switches only when the issued capability
+                                            // explicitly permits it without a confirmation step.
+                                            // Lock/garage/alarm/vacuum actions remain in their
+                                            // expanded, potentially confirmation-gated controls.
+                                            val issued = listOfNotNull(stevoraDirectPowerAction(
+                                                entity.domain, entity.state, adaptiveActions?.get(entity.entityId).orEmpty(),
+                                            ))
                                             issued.forEach { action ->
                                                 StevoraAdaptiveActionControl(
                                                     action, bgLanguage, busy == null,
                                                     powerOn = stevoraPowerState(entity.domain, entity.state),
                                                 ) { parameters, confirmed ->
                                                     executeAdaptive(activeServerId, entity, action, parameters, confirmed)
+                                                }
+                                            }
+                                            if (entity.domain == "climate") {
+                                                val targetAction = adaptiveActions?.get(entity.entityId)
+                                                    .orEmpty().firstOrNull {
+                                                        it.id == "temperature" && !it.confirmationRequired
+                                                    }
+                                                val lower = stevoraQuickClimateTarget(entity.attributes, targetAction, -1)
+                                                val higher = stevoraQuickClimateTarget(entity.attributes, targetAction, 1)
+                                                if (targetAction != null && (lower != null || higher != null)) {
+                                                    Row(
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                    ) {
+                                                        OutlinedButton(
+                                                            enabled = busy == null && lower != null,
+                                                            onClick = {
+                                                                lower?.let {
+                                                                    executeAdaptive(activeServerId, entity, targetAction,
+                                                                        mapOf("temperature" to it), confirmed = false)
+                                                                }
+                                                            },
+                                                        ) { Text("−", color = white) }
+                                                        Text(
+                                                            (entity.attributes["temperature"] as? Number)?.let {
+                                                                "${it.toDouble()}°"
+                                                            } ?: "—",
+                                                            color = white,
+                                                            fontSize = if (wide) 20.sp else 17.sp,
+                                                        )
+                                                        OutlinedButton(
+                                                            enabled = busy == null && higher != null,
+                                                            onClick = {
+                                                                higher?.let {
+                                                                    executeAdaptive(activeServerId, entity, targetAction,
+                                                                        mapOf("temperature" to it), confirmed = false)
+                                                                }
+                                                            },
+                                                        ) { Text("+", color = white) }
+                                                    }
                                                 }
                                             }
                                             if (adaptiveActions == null && wallPanel == null && "toggle" in control.actions &&

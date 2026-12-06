@@ -14,6 +14,7 @@ name: STEVORA Android debug build
       - feature/stevora-admin-managers-buildable
       - fix/wall-panel-request-enrollment-feedback-20261206
       - fix/wall-panel-central-multiroom-tabs-20261206
+      - fix/adaptive-direct-actions-climate-priority-20261206
     paths:
       - 'app/**'
       - 'scripts/check_stevora_release_gate.py'
