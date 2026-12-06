@@ -42,7 +42,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -94,9 +96,9 @@ private fun shownInStevora(entityId: String, friendlyName: String = ""): Boolean
         !entityId.contains("backlight", ignoreCase = true) &&
         !friendlyName.contains("backlight", ignoreCase = true)
 
-private fun localized(bgLanguage: Boolean, bgText: String, enText: String): String = if (bgLanguage) bgText else enText
+internal fun localized(bgLanguage: Boolean, bgText: String, enText: String): String = if (bgLanguage) bgText else enText
 
-private fun hvacLabel(mode: String, bgLanguage: Boolean): String = when (mode) {
+internal fun hvacLabel(mode: String, bgLanguage: Boolean): String = when (mode) {
     "off" -> localized(bgLanguage, "Изкл.", "Off")
     "heat" -> localized(bgLanguage, "Топло", "Heat")
     "cool" -> localized(bgLanguage, "Студено", "Cool")
@@ -796,8 +798,11 @@ internal fun StevoraLivePanel(
                                         }
                                     }
                                     if (expanded) {
+                                        val wideClimate = entity.domain == "climate" && LocalConfiguration.current.screenWidthDp >= 720
                                         AlertDialog(
                                             onDismissRequest = { expanded = false },
+                                            modifier = if (wideClimate) Modifier.widthIn(max = 760.dp).fillMaxWidth(.94f) else Modifier,
+                                            properties = DialogProperties(usePlatformDefaultWidth = !wideClimate),
                                             title = { Text(listOfNotNull(controlName, roomNames[control.room]).joinToString(" · ")) },
                                             confirmButton = {
                                                 TextButton(onClick = { expanded = false }) {
@@ -884,7 +889,7 @@ internal fun StevoraLivePanel(
                                                     }
                                                     val available =
                                                         entity.state != "unavailable" && entity.state != "unknown"
-                                                    if (!isEnergy && wallPanel == null && available && liveConnected) {
+                                                    if (!isEnergy && wallPanel == null && available && liveConnected && entity.domain != "climate") {
                                                         StevoraDeviceOptions(entity, control.actions, bgLanguage) {
                                                                 service,
                                                                 fields,
@@ -893,6 +898,24 @@ internal fun StevoraLivePanel(
                                                         }
                                                     }
                                                     val catalog = adaptiveActions
+                                                    val climateActions = catalog?.get(entity.entityId).orEmpty()
+                                                    if (entity.domain == "climate") {
+                                                        StevoraClimateDetail(
+                                                            entity, temperatureUnit, bgLanguage, wideClimate,
+                                                            enabled = available && liveConnected && busy == null &&
+                                                                entity.entityId in activeControlIds,
+                                                            catalog = climateActions.takeIf { catalog != null || wallPanel != null },
+                                                            legacy = control.actions.toSet(),
+                                                        ) { key, parameters, confirmed ->
+                                                            if (catalog == null && wallPanel == null) {
+                                                                execute(entity, if (key == "temperature") "set_temperature" else "set_$key", parameters)
+                                                            } else {
+                                                                val action = climateActions.firstOrNull { it.id == key && stevoraClimateDialOwns(entity, it) }
+                                                                    ?: return@StevoraClimateDetail
+                                                                executeAdaptive(activeServerId, entity, action, parameters, confirmed)
+                                                            }
+                                                        }
+                                                    }
                                                     if (available && liveConnected && catalog != null) {
                                                         val target = activeServerId
                                                         val canAct = busy == null && entity.entityId in activeControlIds
@@ -904,11 +927,13 @@ internal fun StevoraLivePanel(
                                                             }
                                                         }
                                                         val detailActions = if (isEnergy || wallPanel != null ||
-                                                            entity.domain in setOf("media_player", "cover")
+                                                            entity.domain in setOf("media_player", "cover", "climate")
                                                         ) {
                                                             actions.filter {
-                                                                power == null || it == power || it.parameters.isNotEmpty() ||
+                                                                val separatePower = power == null || it == power || it.parameters.isNotEmpty() ||
                                                                     it.id !in setOf("turn_on", "turn_off", "toggle")
+                                                                separatePower && (entity.domain != "climate" ||
+                                                                    !stevoraClimateDialOwns(entity, it))
                                                             }
                                                         } else {
                                                             listOfNotNull(power)
@@ -948,11 +973,12 @@ internal fun StevoraLivePanel(
                                                                 }
                                                             }
                                                         }
-                                                    } else if (isEnergy || wallPanel != null || control.actions.isEmpty() ||
-                                                        !available ||
-                                                        !liveConnected
+                                                    }
+                                                    if (isEnergy || wallPanel != null || control.actions.isEmpty() || !available ||
+                                                        !liveConnected || entity.domain == "climate" ||
+                                                        (catalog != null && entity.domain in setOf("media_player", "cover"))
                                                     ) {
-                                                        // The dialog still presents the live reading above.
+                                                        // Live data and supported catalog controls are already presented above.
                                                     } else if (entity.domain == "media_player") {
                                                         if ("play_pause" in control.actions) {
                                                             OutlinedButton(onClick = {
@@ -1011,147 +1037,6 @@ internal fun StevoraLivePanel(
                                                                     },
                                                                 )
                                                             }
-                                                        }
-                                                    } else if (entity.domain == "climate") {
-                                                        val current = entity.attributes["current_temperature"] as? Number
-                                                        val currentReading = current?.toFloat()
-                                                        val animatedRoomTemp by animateFloatAsState(
-                                                            targetValue = currentReading ?: 0f,
-                                                            animationSpec = tween(600),
-                                                            label = "stevora-room-temperature",
-                                                        )
-                                                        Card(
-                                                            colors = CardDefaults.cardColors(
-                                                                containerColor = StevoraDesign.background,
-                                                            ),
-                                                            shape = RoundedCornerShape(18.dp),
-                                                            modifier = Modifier.fillMaxWidth(),
-                                                        ) {
-                                                            Column(
-                                                                Modifier.fillMaxWidth().padding(16.dp),
-                                                                horizontalAlignment = Alignment.CenterHorizontally,
-                                                                verticalArrangement = Arrangement.spacedBy(5.dp),
-                                                            ) {
-                                                                Text(
-                                                                    localized(
-                                                                        bgLanguage,
-                                                                        "ТЕМПЕРАТУРА В СТАЯТА",
-                                                                        "ROOM TEMPERATURE",
-                                                                    ),
-                                                                    color = secondary,
-                                                                    fontSize = 11.sp,
-                                                                )
-                                                                Text(
-                                                                    if (currentReading ==
-                                                                        null
-                                                                    ) {
-                                                                        "—"
-                                                                    } else {
-                                                                        "%.1f %s".format(animatedRoomTemp, temperatureUnit ?: "°")
-                                                                    },
-                                                                    color = white,
-                                                                    fontSize = 35.sp,
-                                                                )
-                                                            }
-                                                        }
-                                                        val mode = entity.state
-                                                        val modes = (entity.attributes["hvac_modes"] as? List<*>)
-                                                            ?.filterIsInstance<String>().orEmpty()
-                                                        Text(
-                                                            localized(bgLanguage, "Режим: ", "Mode: ") +
-                                                                hvacLabel(mode, bgLanguage),
-                                                            color = secondary,
-                                                            fontSize = 13.sp,
-                                                        )
-                                                        // Wrap modes into a responsive two-column grid instead of
-                                                        // clipping buttons inside a narrow tablet card.
-                                                        modes.filter {
-                                                            "hvac_mode" in control.actions
-                                                        }.chunked(2).forEach { modeRow ->
-                                                            Row(
-                                                                modifier = Modifier.fillMaxWidth(),
-                                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                                            ) {
-                                                                modeRow.forEach { supportedMode ->
-                                                                    val selected = supportedMode == mode
-                                                                    Button(
-                                                                        modifier = Modifier.weight(1f),
-                                                                        onClick = {
-                                                                            if (!selected) {
-                                                                                execute(
-                                                                                    entity,
-                                                                                    "set_hvac_mode",
-                                                                                    mapOf(
-                                                                                        "hvac_mode" to supportedMode,
-                                                                                    ),
-                                                                                )
-                                                                            }
-                                                                        },
-                                                                        enabled = busy != entity.entityId,
-                                                                        colors = ButtonDefaults.buttonColors(
-                                                                            containerColor = if (selected) {
-                                                                                cyan
-                                                                            } else {
-                                                                                Color(
-                                                                                    0xFF254158,
-                                                                                )
-                                                                            },
-                                                                            contentColor = if (selected) bg else white,
-                                                                        ),
-                                                                    ) {
-                                                                        Text(
-                                                                            hvacLabel(supportedMode, bgLanguage),
-                                                                            fontSize = 12.sp,
-                                                                            maxLines = 1,
-                                                                        )
-                                                                    }
-                                                                }
-                                                                if (modeRow.size == 1) Spacer(Modifier.weight(1f))
-                                                            }
-                                                        }
-                                                        val range =
-                                                            stevoraTemperatureRange(entity.attributes, temperatureUnit)
-                                                        if ("temperature" in control.actions && range != null) {
-                                                            val canSet = busy != entity.entityId
-                                                            Row(
-                                                                Modifier.fillMaxWidth(),
-                                                                horizontalArrangement = Arrangement.SpaceEvenly,
-                                                                verticalAlignment = Alignment.CenterVertically,
-                                                            ) {
-                                                                OutlinedButton(
-                                                                    onClick = {
-                                                                        execute(
-                                                                            entity,
-                                                                            "set_temperature",
-                                                                            mapOf(
-                                                                                "temperature" to range.lower,
-                                                                            ),
-                                                                        )
-                                                                    },
-                                                                    enabled = canSet && range.lower != null,
-                                                                ) { Text("−") }
-                                                                Text(
-                                                                    range.target.toString() + (temperatureUnit ?: "°"),
-                                                                    color = cyan,
-                                                                    fontSize = 24.sp,
-                                                                )
-                                                                OutlinedButton(
-                                                                    onClick = {
-                                                                        execute(
-                                                                            entity,
-                                                                            "set_temperature",
-                                                                            mapOf(
-                                                                                "temperature" to range.higher,
-                                                                            ),
-                                                                        )
-                                                                    },
-                                                                    enabled = canSet && range.higher != null,
-                                                                ) { Text("+") }
-                                                            }
-                                                            Text(
-                                                                "${range.min}–${range.max}${temperatureUnit ?: "°"}",
-                                                                color = secondary,
-                                                            )
                                                         }
                                                     } else if (entity.domain == "light" ||
                                                         entity.domain == "fan" ||

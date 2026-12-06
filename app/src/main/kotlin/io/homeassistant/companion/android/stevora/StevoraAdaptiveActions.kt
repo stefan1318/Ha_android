@@ -30,6 +30,7 @@ internal data class StevoraAdaptiveParameter(
     val options: List<String>,
     val min: Double,
     val max: Double,
+    val step: Double = Double.NaN,
 ) {
     fun parse(value: String?): Any? = when (type) {
         "enum" -> value?.takeIf { it in options }
@@ -94,6 +95,7 @@ internal fun parseStevoraAdaptiveActions(
                                     options?.let { List(it.length(), it::getString) }.orEmpty(),
                                     parameter.optDouble("min"),
                                     parameter.optDouble("max"),
+                                    parameter.optDouble("step"),
                                 )
                             },
                         )
