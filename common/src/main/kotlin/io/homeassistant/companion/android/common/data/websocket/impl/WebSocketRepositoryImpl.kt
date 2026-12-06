@@ -126,6 +126,13 @@ class WebSocketRepositoryImpl internal constructor(
             receipt["status"] == JsonPrimitive("accepted")
     }
 
+    override suspend fun getStevoraPanelIdentity(): String? {
+        val response = webSocketCore.sendMessage(
+            mapOf("type" to "stevora/os/v2/panel/identity", "schema_version" to 2),
+        )
+        return if (response?.success == true) response.result?.toString() else null
+    }
+
     override suspend fun stevoraPanelSession(installationId: String, panelId: String, name: String?): String? {
         val fields = mutableMapOf<String, Any>(
             "type" to if (name == null) "stevora/os/v2/panel/session" else "stevora/os/v2/panel/enroll",
@@ -165,14 +172,14 @@ class WebSocketRepositoryImpl internal constructor(
         "panel_id" to panelId,
     )
 
-    override suspend fun getStevoraCapabilityCatalogJson(language: String, installationId: String): String? {
+    override suspend fun getStevoraCapabilityCatalogJson(language: String, installationId: String, panelId: String?): String? {
         val response = webSocketCore.sendMessage(
             mapOf(
                 "type" to "stevora/os/v2/experience",
                 "supported_schema_versions" to listOf(2),
                 "installation_id" to installationId,
                 "language" to if (language == "bg") "bg" else "en",
-            ),
+            ) + if (panelId == null) emptyMap() else mapOf("panel_id" to panelId),
         )
         return if (response?.success == true) response.result?.toString() else null
     }
@@ -199,13 +206,13 @@ class WebSocketRepositoryImpl internal constructor(
         return if (revisions.isEmpty()) null else revisions.merge()
     }
 
-    override suspend fun getStevoraManifestJson(language: String): String? {
+    override suspend fun getStevoraManifestJson(language: String, panelId: String?): String? {
         val response = webSocketCore.sendMessage(
             mapOf(
                 "type" to "stevora/os/v2/manifest",
                 "supported_schema_versions" to listOf(2),
                 "language" to if (language == "bg") "bg" else "en",
-            ),
+            ) + if (panelId == null) emptyMap() else mapOf("panel_id" to panelId),
         )
         if (response?.success != true) return null
         return response.result?.toString()

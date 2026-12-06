@@ -114,6 +114,7 @@ class IntegrationRepositoryImpl @AssistedInject constructor(
         private const val PREF_SESSION_EXPIRE = "session_expire"
         private const val PREF_TRUSTED = "trusted"
         private const val PREF_SEC_WARNING_NEXT = "sec_warning_last"
+        private const val PREF_STEVORA_PANEL_ONLY = "stevora_panel_only"
         private const val PREF_LAST_USED_PIPELINE_ID = "last_used_pipeline"
         private const val PREF_LAST_USED_PIPELINE_STT = "last_used_pipeline_stt"
         private const val PREF_THREAD_BORDER_AGENT_IDS = "thread_border_agent_ids"
@@ -133,7 +134,15 @@ class IntegrationRepositoryImpl @AssistedInject constructor(
 
     private var appActive = false
 
+    override suspend fun setStevoraPanelOnlyMode(enabled: Boolean) {
+        localStorage.putBoolean("${serverId}_$PREF_STEVORA_PANEL_ONLY", enabled)
+    }
+
+    private suspend fun isStevoraPanelOnlyMode(): Boolean =
+        localStorage.getBoolean("${serverId}_$PREF_STEVORA_PANEL_ONLY")
+
     override suspend fun registerDevice(deviceRegistration: DeviceRegistration) {
+        if (isStevoraPanelOnlyMode()) return
         val request = createUpdateRegistrationRequest(deviceRegistration)
         request.appId = APP_ID
         request.appName = APP_NAME
@@ -175,6 +184,7 @@ class IntegrationRepositoryImpl @AssistedInject constructor(
     }
 
     override suspend fun updateRegistration(deviceRegistration: DeviceRegistration, allowReregistration: Boolean) {
+        if (isStevoraPanelOnlyMode()) return
         val request = RegisterDeviceIntegrationRequest(createUpdateRegistrationRequest(deviceRegistration))
         callWebhookOnUrls(
             request,
@@ -244,6 +254,7 @@ class IntegrationRepositoryImpl @AssistedInject constructor(
         localStorage.remove("${serverId}_$PREF_SESSION_EXPIRE")
         localStorage.remove("${serverId}_$PREF_TRUSTED")
         localStorage.remove("${serverId}_$PREF_SEC_WARNING_NEXT")
+        localStorage.remove("${serverId}_$PREF_STEVORA_PANEL_ONLY")
         localStorage.remove("${serverId}_$PREF_LAST_USED_PIPELINE_ID")
         localStorage.remove("${serverId}_$PREF_LAST_USED_PIPELINE_STT")
 
@@ -282,6 +293,7 @@ class IntegrationRepositoryImpl @AssistedInject constructor(
     }
 
     override suspend fun updateLocation(updateLocation: UpdateLocation) {
+        if (isStevoraPanelOnlyMode()) return
         val updateLocationRequest = createUpdateLocation(updateLocation)
         callWebhookOnUrls(updateLocationRequest)
     }
@@ -592,6 +604,7 @@ class IntegrationRepositoryImpl @AssistedInject constructor(
     }
 
     override suspend fun registerSensor(sensorRegistration: SensorRegistration<Any>) {
+        if (isStevoraPanelOnlyMode()) return
         // Version is read from server variable (cached) to prevent multiple failed requests in a
         // row and very long suspend if server is offline for a longer period of time. This function
         // will only be called from other places which already refresh the config + version.
@@ -664,6 +677,7 @@ class IntegrationRepositoryImpl @AssistedInject constructor(
     }
 
     override suspend fun updateSensors(sensors: List<SensorRegistration<Any>>): Boolean {
+        if (isStevoraPanelOnlyMode()) return true
         val integrationRequest = UpdateSensorStatesIntegrationRequest(
             sensors.map {
                 SensorUpdateRequest(
