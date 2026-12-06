@@ -796,11 +796,9 @@ internal fun StevoraLivePanel(
                                             // explicitly permits it without a confirmation step.
                                             // Lock/garage/alarm/vacuum actions remain in their
                                             // expanded, potentially confirmation-gated controls.
-                                            val issued = adaptiveActions?.get(entity.entityId).orEmpty().filter {
-                                                it.id == powerAction &&
-                                                    stevoraPowerState(entity.domain, entity.state) != null &&
-                                                    it.parameters.isEmpty() && !it.confirmationRequired
-                                            }
+                                            val issued = listOfNotNull(stevoraDirectPowerAction(
+                                                entity.domain, entity.state, adaptiveActions?.get(entity.entityId).orEmpty(),
+                                            ))
                                             issued.forEach { action ->
                                                 StevoraAdaptiveActionControl(
                                                     action, bgLanguage, busy == null,
