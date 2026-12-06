@@ -548,6 +548,11 @@ class StevoraWallPanelActivity : ComponentActivity() {
                 }
             }
         }
+        LaunchedEffect(active, configuration?.approved, configuration?.voice, voiceTrainingOpen) {
+            if (voiceTrainingOpen && (!active || configuration?.approved != true || configuration.voice != true)) {
+                voiceTrainingOpen = false
+            }
+        }
         if (voiceTrainingOpen && active && configuration?.approved == true && configuration.voice) {
             StevoraPanelVoiceTrainingDialog(
                 session = configuration,
@@ -557,8 +562,6 @@ class StevoraWallPanelActivity : ComponentActivity() {
                 },
                 onClose = { voiceTrainingOpen = false },
             )
-        } else if (voiceTrainingOpen) {
-            voiceTrainingOpen = false
         }
         if (confirmRebind) {
             AlertDialog(
