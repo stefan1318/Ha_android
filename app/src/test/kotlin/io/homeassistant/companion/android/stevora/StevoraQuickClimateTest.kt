@@ -21,6 +21,23 @@ class StevoraQuickClimateTest {
         )),
     )
 
+    @Test fun directOnOffRequiresARealServerApprovedCapability() {
+        val directOn = StevoraAdaptiveAction("registry:switch.lamp", "turn_on", "On", false, emptyMap())
+        val directOff = directOn.copy(id = "turn_off", label = "Off")
+        val confirmed = directOff.copy(confirmationRequired = true)
+        val parameterized = directOn.copy(parameters = mapOf(
+            "effect" to StevoraAdaptiveParameter("enum", listOf("rainbow"), Double.NaN, Double.NaN),
+        ))
+        assertEquals(directOn, stevoraDirectPowerAction("switch", "off", listOf(directOn, directOff)))
+        assertEquals(directOff, stevoraDirectPowerAction("climate", "heat", listOf(directOff)))
+        assertEquals(directOff, stevoraDirectPowerAction("fan", "on", listOf(directOff)))
+        assertNull(stevoraDirectPowerAction("switch", "on", listOf(confirmed)))
+        assertNull(stevoraDirectPowerAction("switch", "off", listOf(parameterized)))
+        assertNull(stevoraDirectPowerAction("lock", "locked", listOf(directOn)))
+        assertNull(stevoraDirectPowerAction("climate", "unavailable", listOf(directOn)))
+        assertNull(stevoraDirectPowerAction("climate", "off", emptyList()))
+    }
+
     @Test fun stepsOneDegreeWithLiveCapabilities() {
         val state = mapOf<String, Any?>("temperature" to 22, "min_temp" to 16, "max_temp" to 30)
         assertEquals(21.0, stevoraQuickClimateTarget(state, action(), -1))
