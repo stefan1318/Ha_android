@@ -66,14 +66,14 @@ interface WebSocketRepository {
     /** Listen to state changes in the approved panel's current scope. */
     suspend fun getStevoraPanelStateChanges(installationId: String, panelId: String): Flow<StateChangedEvent>? = null
 
-    suspend fun getStevoraCapabilityCatalogJson(language: String, installationId: String): String? = null
+    suspend fun getStevoraCapabilityCatalogJson(language: String, installationId: String, panelId: String? = null): String? = null
 
     /** Recover the next authorized Hub event page using the server-issued cursor. */
     suspend fun recoverStevoraEvents(installationId: String, cursor: Map<String, Any>?): String? = null
 
     suspend fun getStevoraManifestChanges(): Flow<Unit>? = null
 
-    suspend fun getStevoraManifestJson(language: String = java.util.Locale.getDefault().language): String?
+    suspend fun getStevoraManifestJson(language: String = java.util.Locale.getDefault().language, panelId: String? = null): String?
     suspend fun stevoraManagerCommand(command: String, fields: Map<String, Any?> = emptyMap()): String?
     suspend fun getConfig(): GetConfigResponse?
     suspend fun getStevoraProfile(): JsonObject?
