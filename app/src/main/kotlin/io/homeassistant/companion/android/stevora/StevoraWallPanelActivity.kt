@@ -130,6 +130,9 @@ class StevoraWallPanelActivity : ComponentActivity() {
         var name by remember { mutableStateOf("") }
         var requestEnrollment by remember { mutableStateOf(false) }
         var enrollmentFeedback by remember { mutableStateOf<String?>(null) }
+        var pendingRebindTarget by remember { mutableStateOf<Pair<Int, String>?>(null) }
+        var confirmRebind by remember { mutableStateOf(false) }
+        var rebindBusy by remember { mutableStateOf(false) }
         var resumed by remember { mutableStateOf(false) }
         var pinConfigured by remember { mutableStateOf(pin.configured) }
         var active by remember { mutableStateOf(store.getBoolean("enabled", false) && pin.configured) }
@@ -162,6 +165,7 @@ class StevoraWallPanelActivity : ComponentActivity() {
 
         LaunchedEffect(manager, requestEnrollment) {
             val enrollment = name.trim().takeIf { requestEnrollment && it.isNotBlank() }
+            if (enrollment != null) pendingRebindTarget = null
             while (isActive) {
                 var failure: String? = null
                 val current = try {
@@ -197,6 +201,7 @@ class StevoraWallPanelActivity : ComponentActivity() {
                                     return@withTimeoutOrNull null
                                 }
                                 StevoraPanelEnrollmentReadiness.INSTALLATION_MISMATCH -> {
+                                    pendingRebindTarget = server.id to identity.installationId
                                     failure = tr(
                                         "Панелът е обвързан с друг дом. Използвай разрешения процес за пререгистрация.",
                                         "This panel is bound to another home. Use the authorized re-enrollment process.",
@@ -498,6 +503,11 @@ class StevoraWallPanelActivity : ComponentActivity() {
                         OutlinedTextField(name, { name = it.take(80) }, label = { Text(tr("Име на панела", "Panel name")) }, singleLine = true)
                         if (requestEnrollment) Text(tr("Изпращане на заявка…", "Sending enrollment request…"))
                         enrollmentFeedback?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                        if (pendingRebindTarget != null) {
+                            OutlinedButton(onClick = { confirmRebind = true }) {
+                                Text(tr("Пререгистрирай за този дом", "Re-enroll for this home"))
+                            }
+                        }
                         Button(onClick = {
                             enrollmentFeedback = null
                             requestEnrollment = true
@@ -518,6 +528,93 @@ class StevoraWallPanelActivity : ComponentActivity() {
                     if (!active) OutlinedButton(onClick = { finish() }) { Text(tr("Мобилен режим", "Mobile Mode")) }
                 }
             }
+        }
+        if (confirmRebind) {
+            AlertDialog(
+                onDismissRequest = { if (!rebindBusy) confirmRebind = false },
+                title = { Text(tr("Пререгистрация на панел", "Re-enroll Wall Panel")) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(tr(
+                            "Това устройство е било свързано с друг STEVORA дом. Ще запазим предишния идентификатор за стария дом и ще използваме отделен идентификатор за текущия.",
+                            "This device was bound to another STEVORA home. The previous panel ID will be retained for that home, and a separate ID will be used for the current home.",
+                        ))
+                        Text(tr(
+                            "Новият панел ще остане неактивен, докато администраторът не го одобри в Wall Panel Manager. Старото разрешение трябва да се отнеме от администратора на стария дом, ако вече не е нужно.",
+                            "The new panel stays inactive until an administrator approves it in Wall Panel Manager. Revoke the old home's approval separately if it is no longer needed.",
+                        ))
+                    }
+                },
+                confirmButton = {
+                    Button(
+                        enabled = !rebindBusy && pendingRebindTarget != null,
+                        onClick = {
+                            val target = pendingRebindTarget ?: return@Button
+                            rebindBusy = true
+                            scope.launch {
+                                // Re-check authenticated server identity immediately before rebinding.
+                                // Local ID rotation cannot grant access; OS enrollment and admin approval remain mandatory.
+                                val verified = try {
+                                    val server = manager.getServer()
+                                    if (server == null || server.id != target.first) {
+                                        false
+                                    } else {
+                                        val identity = withTimeoutOrNull(ENROLLMENT_REQUEST_TIMEOUT_MS) {
+                                            StevoraPanelAccountIdentity.parse(
+                                                manager.webSocketRepository(server.id).getStevoraPanelIdentity(),
+                                            )
+                                        }
+                                        identity != null && identity.installationId == target.second &&
+                                            identity.enrollmentReadiness(store.getString("installation_id", null)) ==
+                                            StevoraPanelEnrollmentReadiness.INSTALLATION_MISMATCH
+                                    }
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (_: Exception) {
+                                    false
+                                }
+                                if (verified) {
+                                    val previousHome = store.getString("installation_id", null)
+                                    val previousPanelId = store.getString("panel_id", null)
+                                    val cached = store.getString("panel_id/${target.second}", null)
+                                    val newPanelId = cached?.takeIf { it.matches(Regex("[0-9a-f]{32}")) }
+                                        ?: UUID.randomUUID().toString().replace("-", "")
+                                    val saved = withContext(Dispatchers.IO) {
+                                        val editor = store.edit()
+                                            .putString("installation_id", target.second)
+                                            .putString("panel_id", newPanelId)
+                                            .putString("panel_id/${target.second}", newPanelId)
+                                            .putBoolean("enabled", false)
+                                        if (previousHome != null && previousPanelId != null) {
+                                            editor.putString("panel_id/$previousHome", previousPanelId)
+                                        }
+                                        editor.commit()
+                                    }
+                                    if (saved) {
+                                        mute()
+                                        rebindBusy = false
+                                        confirmRebind = false
+                                        recreate()
+                                        return@launch
+                                    }
+                                }
+                                enrollmentFeedback = tr(
+                                    "Пререгистрацията не беше потвърдена. Провери сървъра и Panels акаунта.",
+                                    "Re-enrollment was not verified. Check the server and Panels account.",
+                                )
+                                pendingRebindTarget = null
+                                rebindBusy = false
+                                confirmRebind = false
+                            }
+                        },
+                    ) { Text(tr("Потвърди смяната", "Confirm home change")) }
+                },
+                dismissButton = {
+                    OutlinedButton(onClick = { confirmRebind = false }, enabled = !rebindBusy) {
+                        Text(tr("Отказ", "Cancel"))
+                    }
+                },
+            )
         }
         if (pinDialog) {
             PanelPinDialog(
