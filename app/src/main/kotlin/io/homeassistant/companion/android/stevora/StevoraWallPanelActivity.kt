@@ -129,6 +129,7 @@ class StevoraWallPanelActivity : ComponentActivity() {
         var state by remember { mutableStateOf(PanelState.CONNECTING) }
         var name by remember { mutableStateOf("") }
         var requestEnrollment by remember { mutableStateOf(false) }
+        var enrollmentFeedback by remember { mutableStateOf<String?>(null) }
         var resumed by remember { mutableStateOf(false) }
         var pinConfigured by remember { mutableStateOf(pin.configured) }
         var active by remember { mutableStateOf(store.getBoolean("enabled", false) && pin.configured) }
@@ -162,24 +163,80 @@ class StevoraWallPanelActivity : ComponentActivity() {
         LaunchedEffect(manager, requestEnrollment) {
             val enrollment = name.trim().takeIf { requestEnrollment && it.isNotBlank() }
             while (isActive) {
+                var failure: String? = null
                 val current = try {
-                    withTimeoutOrNull(SESSION_REQUEST_TIMEOUT_MS) {
-                        val server = manager.getServer() ?: return@withTimeoutOrNull null
+                    withTimeoutOrNull(
+                        if (enrollment == null) SESSION_REQUEST_TIMEOUT_MS else ENROLLMENT_REQUEST_TIMEOUT_MS,
+                    ) {
+                        val server = manager.getServer() ?: run {
+                            if (enrollment != null) failure = tr(
+                                "Няма избран STEVORA OS сървър. Свържи приложението с тестовия дом.",
+                                "No STEVORA OS server selected. Connect the app to your test home.",
+                            )
+                            return@withTimeoutOrNull null
+                        }
                         val socket = manager.webSocketRepository(server.id)
-                        val manifest = socket.getStevoraManifestJson(if (bg) "bg" else "en") ?: return@withTimeoutOrNull null
-                        val installation = JSONObject(manifest).optString("installation_id").takeIf { it.isNotBlank() }
-                            ?: return@withTimeoutOrNull null
                         val bound = store.getString("installation_id", null)
+                        val installation = if (enrollment != null) {
+                            // Enrollment must use the authenticated server-issued Panels identity,
+                            // not a manifest projected to an unapproved panel.
+                            val identity = StevoraPanelAccountIdentity.parse(socket.getStevoraPanelIdentity())
+                            if (identity == null) {
+                                failure = tr(
+                                    "STEVORA OS не върна валидна Panels идентификация. Провери версията и връзката.",
+                                    "STEVORA OS did not return a valid Panels identity. Check the version and connection.",
+                                )
+                                return@withTimeoutOrNull null
+                            }
+                            when (identity.enrollmentReadiness(bound)) {
+                                StevoraPanelEnrollmentReadiness.NOT_PANELS_ACCOUNT -> {
+                                    failure = tr(
+                                        "Акаунтът не е зададен като Panels. Добави го в STEVORA OS → Wall Panel Manager.",
+                                        "This account is not assigned as Panels. Assign it in STEVORA OS → Wall Panel Manager.",
+                                    )
+                                    return@withTimeoutOrNull null
+                                }
+                                StevoraPanelEnrollmentReadiness.INSTALLATION_MISMATCH -> {
+                                    failure = tr(
+                                        "Панелът е обвързан с друг дом. Използвай разрешения процес за пререгистрация.",
+                                        "This panel is bound to another home. Use the authorized re-enrollment process.",
+                                    )
+                                    return@withTimeoutOrNull null
+                                }
+                                StevoraPanelEnrollmentReadiness.READY -> Unit
+                            }
+                            identity.installationId
+                        } else {
+                            val manifest = socket.getStevoraManifestJson(if (bg) "bg" else "en")
+                                ?: return@withTimeoutOrNull null
+                            JSONObject(manifest).optString("installation_id").takeIf { it.isNotBlank() }
+                                ?: return@withTimeoutOrNull null
+                        }
                         if (bound != null && bound != installation) return@withTimeoutOrNull null
                         val response = socket.stevoraPanelSession(installation, panelId, enrollment)
-                        if (manager.getServer()?.id != server.id) return@withTimeoutOrNull null
-                        StevoraWallPanelSession.parse(response, server.id, installation, panelId)?.also {
+                        if (manager.getServer()?.id != server.id) {
+                            if (enrollment != null) failure = tr(
+                                "Активният сървър беше сменен. Повтори заявката.",
+                                "The active server changed. Retry enrollment.",
+                            )
+                            return@withTimeoutOrNull null
+                        }
+                        val session = StevoraWallPanelSession.parse(response, server.id, installation, panelId)
+                        if (session == null && enrollment != null) failure = tr(
+                            "Сървърът не прие заявката. Провери акаунта, достъпа и регистрацията в Wall Panel Manager.",
+                            "The server did not accept enrollment. Check the account, access, and Wall Panel Manager.",
+                        )
+                        session?.also {
                             if (bound == null) store.edit().putString("installation_id", installation).apply()
                         }
                     }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
+                    if (enrollment != null) failure = tr(
+                        "Неуспешна връзка при регистрацията. Провери STEVORA OS и опитай отново.",
+                        "Enrollment connection failed. Check STEVORA OS and try again.",
+                    )
                     null
                 }
                 approvedSession = current?.takeIf { it.approved }
@@ -190,6 +247,10 @@ class StevoraWallPanelActivity : ComponentActivity() {
                     else -> PanelState.OFFLINE
                 }
                 if (enrollment != null) {
+                    enrollmentFeedback = if (current != null) null else failure ?: tr(
+                        "Заявката изтече. Провери връзката със STEVORA OS и опитай отново.",
+                        "Enrollment timed out. Check the STEVORA OS connection and retry.",
+                    )
                     requestEnrollment = false
                     return@LaunchedEffect
                 }
@@ -435,7 +496,12 @@ class StevoraWallPanelActivity : ComponentActivity() {
                     })
                     if (!active && state == PanelState.OFFLINE) {
                         OutlinedTextField(name, { name = it.take(80) }, label = { Text(tr("Име на панела", "Panel name")) }, singleLine = true)
-                        Button(onClick = { requestEnrollment = true }, enabled = name.isNotBlank() && !requestEnrollment) {
+                        if (requestEnrollment) Text(tr("Изпращане на заявка…", "Sending enrollment request…"))
+                        enrollmentFeedback?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                        Button(onClick = {
+                            enrollmentFeedback = null
+                            requestEnrollment = true
+                        }, enabled = name.isNotBlank() && !requestEnrollment) {
                             Text(tr("Заяви регистрация", "Request enrollment"))
                         }
                     }
@@ -556,6 +622,7 @@ class StevoraWallPanelActivity : ComponentActivity() {
 
     companion object {
         private const val SESSION_REQUEST_TIMEOUT_MS = 5_000L
+        private const val ENROLLMENT_REQUEST_TIMEOUT_MS = 12_000L
         private const val SESSION_REFRESH_MS = 3_000L
         private const val MAINTENANCE_TIMEOUT_MS = 120_000L
         private const val IDLE_TIMEOUT_MS = 60_000L
