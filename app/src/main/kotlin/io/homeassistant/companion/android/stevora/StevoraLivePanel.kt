@@ -179,14 +179,21 @@ internal fun StevoraLivePanel(
     var administratorScope by remember { mutableStateOf<Int?>(null) }
     var favorites by remember(favoriteScope) { mutableStateOf(emptySet<String>()) }
     var favoritesOnly by remember { mutableStateOf(false) }
-    var editingOrder by remember(favoriteScope) { mutableStateOf(false) }
-    var tileOrder by remember(favoriteScope) { mutableStateOf(emptyList<String>()) }
-    LaunchedEffect(prefs, favoriteScope) {
+    val orderScope = wallPanel?.let { "panel/${it.installationId}/${it.panelId}" } ?: favoriteScope
+    var editingOrder by remember(orderScope) { mutableStateOf(false) }
+    var tileOrder by remember(orderScope) { mutableStateOf(emptyList<String>()) }
+    LaunchedEffect(editingOrder, wallPanel) {
+        if (editingOrder && wallPanel != null) {
+            delay(120_000L)
+            editingOrder = false
+        }
+    }
+    LaunchedEffect(prefs, favoriteScope, orderScope) {
         val store = prefs ?: return@LaunchedEffect
-        val key = favoriteScope ?: return@LaunchedEffect
         val (savedFavorites, savedOrder) = withContext(Dispatchers.IO) {
-            store.getStringSet(key, emptySet())?.toSet().orEmpty() to
-                store.getString("order/$key", null)?.split("\n").orEmpty()
+            val currentFavorites = favoriteScope?.let { store.getStringSet(it, emptySet())?.toSet().orEmpty() }
+                ?: emptySet()
+            currentFavorites to (orderScope?.let { store.getString("order/$it", null)?.split("\n") }.orEmpty())
         }
         favorites = savedFavorites
         tileOrder = savedOrder
@@ -579,12 +586,22 @@ internal fun StevoraLivePanel(
                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                if (favoriteScope != null) {
-                    if (favoriteScope != null && prefs != null && wallPanel == null) {
+                if (prefs != null && orderScope != null) {
+                    if (wallPanel == null) {
                         TextButton(onClick = { editingOrder = !editingOrder }) {
                             Text(if (editingOrder) localized(bgLanguage, "Готово", "Done") else localized(bgLanguage, "Подредба", "Reorder"))
                         }
+                    } else {
+                        TextButton(onClick = {
+                            if (editingOrder) editingOrder = false
+                            else authorizeDeviceSettings?.invoke { editingOrder = true }
+                        }) {
+                            Text(if (editingOrder) localized(bgLanguage, "Готово", "Done")
+                                else localized(bgLanguage, "Подредба · ПИН", "Reorder · PIN"))
+                        }
                     }
+                }
+                if (wallPanel == null && favoriteScope != null) {
                     OutlinedButton(onClick = { favoritesOnly = !favoritesOnly }) {
                         Text((if (favoritesOnly) "★ " else "☆ ") + localized(bgLanguage, "Избрани", "Favorites"))
                     }
@@ -645,7 +662,7 @@ internal fun StevoraLivePanel(
             }
             groups.forEach { section ->
                 val items = panelControls
-                    .filter { it.id in section.entityIds && (!favoritesOnly || it.id in favorites) }
+                    .filter { it.id in section.entityIds && (wallPanel != null || !favoritesOnly || it.id in favorites) }
                     .mapNotNull { control ->
                         entities.firstOrNull { it.entityId == control.id }?.let { control to it }
                     }.sortedBy { (control, _) -> tileOrder.indexOf(control.id).takeIf { it >= 0 } ?: Int.MAX_VALUE }
@@ -706,7 +723,7 @@ internal fun StevoraLivePanel(
                                                     Text(controlName, color = white, fontSize = 17.sp)
                                                 }
                                             }
-                                            favoriteScope?.takeIf { prefs != null }?.let { key ->
+                                            favoriteScope?.takeIf { prefs != null && wallPanel == null }?.let { key ->
                                                 androidx.compose.material3.TextButton(onClick = {
                                                     favorites =
                                                         if (entity.entityId in
@@ -737,7 +754,7 @@ internal fun StevoraLivePanel(
                                             }
                                         }
                                         Text(reading, color = secondary)
-                                        if (editingOrder && wallPanel == null) {
+                                        if (editingOrder && (wallPanel == null || authorizeDeviceSettings != null)) {
                                             val ids = items.map { it.first.id }
                                             val index = ids.indexOf(control.id)
                                             Row {
@@ -749,7 +766,7 @@ internal fun StevoraLivePanel(
                                                         val updated = ids.toMutableList()
                                                         updated.add(index + offset, updated.removeAt(index))
                                                         tileOrder = tileOrder.filterNot { it in ids } + updated
-                                                        favoriteScope?.takeIf { prefs != null }?.let { key ->
+                                                        orderScope?.takeIf { prefs != null }?.let { key ->
                                                             val ordered = tileOrder.joinToString("\n")
                                                             scope.launch(preferenceWrites) { prefs?.edit()?.putString("order/$key", ordered)?.apply() }
                                                         }
