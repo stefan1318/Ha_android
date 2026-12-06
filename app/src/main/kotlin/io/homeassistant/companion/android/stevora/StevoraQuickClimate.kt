@@ -4,6 +4,23 @@ import kotlin.math.abs
 import kotlin.math.round
 
 /**
+ * Safe quick power selection: only a binary state and an unconfirmed,
+ * parameter-free server-issued capability can create a one-tap command.
+ * This never downgrades an OS confirmation requirement.
+ */
+internal fun stevoraDirectPowerAction(
+    domain: String,
+    state: String,
+    actions: List<StevoraAdaptiveAction>,
+): StevoraAdaptiveAction? {
+    val on = stevoraPowerState(domain, state) ?: return null
+    val operation = if (on) "turn_off" else "turn_on"
+    return actions.firstOrNull {
+        it.id == operation && it.parameters.isEmpty() && !it.confirmationRequired
+    }
+}
+
+/**
  * Calculate the next supported climate target without guessing what an
  * arbitrary physical device can do. Only an unconfirmed, typed, server-issued
  * temperature action may be used for a one-tap Wall Panel operation.
