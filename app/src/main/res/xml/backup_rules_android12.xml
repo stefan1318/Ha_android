@@ -4,6 +4,9 @@
         <include domain="database" path="." />
         <include domain="sharedpref" path="." />
         <exclude domain="sharedpref" path="session_0.xml" />
+        <exclude domain="sharedpref" path="stevora.wallpanel.xml" />
+        <exclude domain="sharedpref" path="stevora.panel.pin.xml" />
+        <exclude domain="sharedpref" path="stevora_voice_preferences.xml" />
         <exclude domain="file" path="stevora/panel-voice/" />
         <exclude domain="file" path="stevora/voice-samples/" />
     </cloud-backup>
@@ -11,6 +14,9 @@
         <include domain="database" path="." />
         <include domain="sharedpref" path="." />
         <exclude domain="sharedpref" path="session_0.xml" />
+        <exclude domain="sharedpref" path="stevora.wallpanel.xml" />
+        <exclude domain="sharedpref" path="stevora.panel.pin.xml" />
+        <exclude domain="sharedpref" path="stevora_voice_preferences.xml" />
         <exclude domain="file" path="stevora/panel-voice/" />
         <exclude domain="file" path="stevora/voice-samples/" />
     </device-transfer>
