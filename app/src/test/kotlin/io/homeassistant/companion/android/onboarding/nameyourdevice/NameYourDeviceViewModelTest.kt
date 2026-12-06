@@ -200,6 +200,47 @@ class NameYourDeviceViewModelTest {
     }
 
     @Test
+    fun `Given Panels account the app never registers mobile_app device`() = runTest {
+        coEvery {
+            serverRegistrationRepository.registerAuthorizationCode(route.url, route.authCode, null)
+        } returns createTemporaryServer()
+        coEvery { serverManager.addServer(any()) } returns 1
+        coEvery { webSocketRepository.getStevoraPanelIdentity() } returns """
+            {"schema_version":2,"installation_id":"home-a","account_role":"panels",
+             "mobile_app_registration_allowed":false,"presence_allowed":false}
+        """.trimIndent()
+        turbineScope {
+            val events = viewModel.navigationEventsFlow.testIn(backgroundScope)
+            viewModel.onSaveClick()
+            advanceUntilIdle()
+            val event = events.awaitItem() as NameYourDeviceNavigationEvent.DeviceNameSaved
+            assertTrue(event.panelOnly)
+            coVerify(exactly = 1) { integrationRepository.setStevoraPanelOnlyMode(true) }
+            coVerify(exactly = 0) { integrationRepository.registerDevice(any()) }
+            coVerify(exactly = 1) { serverManager.activateServer(1) }
+        }
+    }
+
+    @Test
+    fun `Unavailable OS role prevents accidental mobile_app registration`() = runTest {
+        coEvery {
+            serverRegistrationRepository.registerAuthorizationCode(route.url, route.authCode, null)
+        } returns createTemporaryServer()
+        coEvery { serverManager.addServer(any()) } returns 1
+        coEvery { webSocketRepository.getStevoraPanelIdentity() } returns null
+        coEvery { authenticationRepository.revokeSession() } just Runs
+        coEvery { serverManager.removeServer(any<Int>()) } just Runs
+        turbineScope {
+            val events = viewModel.navigationEventsFlow.testIn(backgroundScope)
+            viewModel.onSaveClick()
+            advanceUntilIdle()
+            assertTrue(events.awaitItem() is NameYourDeviceNavigationEvent.Error)
+            coVerify(exactly = 0) { integrationRepository.registerDevice(any()) }
+            coVerify(exactly = 0) { serverManager.activateServer(any()) }
+        }
+    }
+
+    @Test
     fun `Given custom deviceName and successful add server when onSaveClick then sends DeviceNameSaved event and registered with custom name and server activated`() = runTest {
         val customDeviceName = "Pixel"
         viewModel.onDeviceNameChange(customDeviceName)
